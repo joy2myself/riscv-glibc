@@ -110,6 +110,12 @@ __libc_ifunc_impl_list (const char *name, struct libc_ifunc_impl *array,
 	      IFUNC_IMPL_ADD (array, i, memrchr, rvv_enabled,
 			      __memrchr_vector)
 	      IFUNC_IMPL_ADD (array, i, memrchr, 1, __memrchr_generic))
+  IFUNC_IMPL (i, name, strcasecmp,
+	      IFUNC_IMPL_ADD (array, i, strcasecmp, rvv_enabled,
+			      __strcasecmp_vector)
+	      IFUNC_IMPL_ADD (array, i, strcasecmp, 1,
+			      __strcasecmp_generic))
+
   IFUNC_IMPL (i, name, memchr,
 	      IFUNC_IMPL_ADD (array, i, memchr, rvv_enabled,
 			      __memchr_vector)
