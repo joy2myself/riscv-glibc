@@ -53,6 +53,8 @@ sysdep_routines += \
   strcpy \
   strcpy-generic \
   strcpy-vector \
+  strstr \
+  strstr-vector \
   strlen \
   strlen-generic \
   strlen-vector \
@@ -71,6 +73,7 @@ sysdep_routines += \
   strrchr \
   strrchr-generic \
   strrchr-vector \
+  strstr-generic \
   # sysdep_routines
 
 # Called during static library initialization, so turn stack-protection
