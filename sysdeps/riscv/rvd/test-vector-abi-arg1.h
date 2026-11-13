@@ -16,98 +16,55 @@
    License along with the GNU C Library; if not, see
    <https://www.gnu.org/licenses/>.  */
 
-#include <riscv_vector.h>
-#include <stddef.h>
-#include <support/test-driver.h>
+#include <test-vector-abi-common.h>
 
-#include <v_math_variants.h>
-#include <v_math_names.h>
-
-/* Since libsupport_nonshared.a is placed before test-libmvec*.o, which
-   defines do_test, reference support_test_main here to include it to
-   avoid undefined reference to support_test_main.  The libmvec ABI test
-   doesn't need other symbols in libsupport_nonshared.a.  */
-__typeof (support_test_main) *support_test_main_p = support_test_main;
-
-#define N 1000
-LIBMVEC_TYPE x[N], c[N];
-
-#define LIBMVEC_PASTE4(a, b, c, d) LIBMVEC_PASTE4_INNER (a, b, c, d)
-#define LIBMVEC_PASTE4_INNER(a, b, c, d) a##b##c##d
-#define LIBMVEC_PASTE5(a, b, c, d, e) LIBMVEC_PASTE5_INNER (a, b, c, d, e)
-#define LIBMVEC_PASTE5_INNER(a, b, c, d, e) a##b##c##d##e
-#define LIBMVEC_PASTE6(a, b, c, d, e, f)                                     \
-  LIBMVEC_PASTE6_INNER (a, b, c, d, e, f)
-#define LIBMVEC_PASTE6_INNER(a, b, c, d, e, f) a##b##c##d##e##f
-
-#define RVV_LIBMVEC_IS_VALID_TYPE_double 1
-#define RVV_LIBMVEC_IS_VALID_TYPE_float 1
-#define RVV_LIBMVEC_IS_VALID_TYPE_INNER(t) RVV_LIBMVEC_IS_VALID_TYPE_##t
-#define RVV_LIBMVEC_IS_VALID_TYPE(t) RVV_LIBMVEC_IS_VALID_TYPE_INNER (t)
-
-#if !RVV_LIBMVEC_IS_VALID_TYPE (LIBMVEC_TYPE)
-# error "Unsupported LIBMVEC_TYPE for RVV libmvec ABI test (expected float or double)"
-#endif
-
-#define RVV_LIBMVEC_ELEM_WIDTH_double 64
-#define RVV_LIBMVEC_ELEM_WIDTH_float 32
-#define RVV_LIBMVEC_ELEM_WIDTH_INNER(t) RVV_LIBMVEC_ELEM_WIDTH_##t
-#define RVV_LIBMVEC_ELEM_WIDTH(t) RVV_LIBMVEC_ELEM_WIDTH_INNER (t)
-
-#define LIBMVEC_ELEM_WIDTH RVV_LIBMVEC_ELEM_WIDTH (LIBMVEC_TYPE)
-
-#define LIBMVEC_VTYPE_WIDTH(width, lmul)                                     \
-  LIBMVEC_PASTE5 (vfloat, width, m, lmul, _t)
-#define LIBMVEC_VSETVL_WIDTH(width, lmul)                                    \
-  LIBMVEC_PASTE4 (__riscv_vsetvl_e, width, m, lmul)
-#define LIBMVEC_VLE_WIDTH(width, lmul)                                       \
-  LIBMVEC_PASTE6 (__riscv_vle, width, _v_f, width, m, lmul)
-#define LIBMVEC_VSE_WIDTH(width, lmul)                                       \
-  LIBMVEC_PASTE6 (__riscv_vse, width, _v_f, width, m, lmul)
-
-#define LIBMVEC_VTYPE(lmul) LIBMVEC_VTYPE_WIDTH (LIBMVEC_ELEM_WIDTH, lmul)
-#define LIBMVEC_VSETVL(lmul) LIBMVEC_VSETVL_WIDTH (LIBMVEC_ELEM_WIDTH, lmul)
-#define LIBMVEC_VLE(lmul) LIBMVEC_VLE_WIDTH (LIBMVEC_ELEM_WIDTH, lmul)
-#define LIBMVEC_VSE(lmul) LIBMVEC_VSE_WIDTH (LIBMVEC_ELEM_WIDTH, lmul)
-
-#define LIBMVEC_DECLARE_VARIANT(lmul, simdlen)                               \
-  extern LIBMVEC_VTYPE (lmul) V_NAME_D1 (lmul, simdlen, LIBMVEC_FUNC)        \
+#define LIBMVEC_DECLARE_VARIANT(lmul, simdlen, fun) \
+  _Static_assert (simdlen <= LIBMVEC_MAX_LANES, "lane buffer too small"); \
+  extern LIBMVEC_VTYPE (lmul) V_NAME_D1 (lmul, simdlen, fun) \
     (LIBMVEC_VTYPE (lmul))
 
-#define LIBMVEC_CALL_VARIANT(lmul, simdlen)                                  \
-  do                                                                         \
-  {                                                                          \
-      size_t vl = LIBMVEC_VSETVL (lmul) (simdlen);                           \
-      LIBMVEC_VTYPE (lmul) vx = LIBMVEC_VLE (lmul) (c, vl);                  \
-      LIBMVEC_VTYPE (lmul) vr = V_NAME_D1 (lmul, simdlen, LIBMVEC_FUNC) (vx);\
-      LIBMVEC_VSE (lmul) (x, vr, vl);                                        \
-  }                                                                          \
-  while (0)
-
-#if LIBMVEC_ELEM_WIDTH == 64
-# define LIBMVEC_VARIANTS(X) RVV_LIBMVEC_VARIANTS_F64 (X)
-#elif LIBMVEC_ELEM_WIDTH == 32
-# define LIBMVEC_VARIANTS(X) RVV_LIBMVEC_VARIANTS_F32 (X)
-#else
-# error "Unsupported LIBMVEC_ELEM_WIDTH for RVV libmvec ABI test"
-#endif
-
-#define X(lmul, simdlen) LIBMVEC_DECLARE_VARIANT (lmul, simdlen);
+#define X(lmul, simdlen) \
+  LIBMVEC_DECLARE_VARIANT (lmul, simdlen, LIBMVEC_FUNC);
 LIBMVEC_VARIANTS (X)
 #undef X
+
+#define LIBMVEC_CALL_VARIANT(lmul, simdlen, fun) \
+  do \
+    { \
+      const char *symbol = LIBMVEC_STRINGIFY (V_NAME_D1 (lmul, simdlen, fun)); \
+      size_t vl = LIBMVEC_VSETVL (lmul) (simdlen); \
+      if (vl != simdlen) \
+        { \
+          printf ("SKIP %s: requested VL %u, available %zu\n", \
+                  symbol, (unsigned int) simdlen, vl); \
+          break; \
+        } \
+      libmvec_abi_calls++; \
+      for (size_t first = 0; first < LIBMVEC_NSAMPLES; first += simdlen) \
+        { \
+          LIBMVEC_TYPE input[LIBMVEC_MAX_LANES]; \
+          LIBMVEC_TYPE output[LIBMVEC_MAX_LANES + 2]; \
+          for (size_t i = 0; i < simdlen; i++) \
+            input[i] = libmvec_test_input[(first + i) % LIBMVEC_NSAMPLES]; \
+          for (size_t i = 0; i < LIBMVEC_MAX_LANES + 2; i++) \
+            output[i] = 12345; \
+          vl = LIBMVEC_VSETVL (lmul) (simdlen); \
+          LIBMVEC_VTYPE (lmul) vx = LIBMVEC_VLE (lmul) (input, vl); \
+          LIBMVEC_VTYPE (lmul) vr = V_NAME_D1 (lmul, simdlen, fun) (vx); \
+          LIBMVEC_VSE (lmul) (output + 1, vr, vl); \
+          libmvec_check_output (output, libmvec_test_expected, first, \
+                                simdlen, symbol); \
+        } \
+    } \
+  while (0)
 
 int
 test_vector_abi (void)
 {
-  int i;
-  for (i = 0; i < N; i++)
-    c[i] = i / 3;
-
-#define X(lmul, simdlen) LIBMVEC_CALL_VARIANT (lmul, simdlen);
+#define X(lmul, simdlen) LIBMVEC_CALL_VARIANT (lmul, simdlen, LIBMVEC_FUNC);
   LIBMVEC_VARIANTS (X)
 #undef X
-
-  return 0;
+  return libmvec_abi_result ();
 }
 
 #include <test-vector-abi.h>

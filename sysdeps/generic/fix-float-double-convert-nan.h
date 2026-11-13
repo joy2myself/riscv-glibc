@@ -22,10 +22,24 @@
 /* This function aims to work around conversions of float -NAN
    to double returning NAN instead of the correct -NAN in some
    architectures.  */
+#if defined __riscv && defined __riscv_flen && __riscv_flen >= 64
+# include <math.h>
+static inline double
+keep_sign_conversion (float flt)
+{
+  if (__glibc_unlikely (isnan (flt)))
+    {
+      float x = copysignf (1.f, flt);
+      return copysign ((double) flt, (double) x);
+    }
+  return flt;
+}
+#else
 static inline double __attribute__ ((always_inline))
 keep_sign_conversion (float flt)
 {
   return flt;
 }
+#endif
 
 #endif

@@ -26,12 +26,6 @@
 #ifndef _V_MATH_H
 #define _V_MATH_H
 
-#define RVV_SLEEF_LOG_U1_LN2_HI_F 0.69314718246459960938f
-#define RVV_SLEEF_LOG_U1_LN2_LO_F -1.904654323148236017e-09f
-#define RVV_SLEEF_LOG_U1_POLY0_F 0.3027294874e+0f
-#define RVV_SLEEF_LOG_U1_POLY1_F 0.3996108174e+0f
-#define RVV_SLEEF_LOG_U1_POLY2_F 0.6666694880e+0f
-
 #include <riscv_vector.h>
 #include <math_private.h>
 #include <assert.h>
@@ -153,5 +147,11 @@ static const scalar_t fp_posOne = 0x1.0p0f;
 #define RVV_LIBMVEC_TRIG_DOUBLE_HELPERS
 #define RVV_LN2_HI_D 0x1.62e42fefa39efp-1
 #define RVV_LN2_LO_D 0x1.abc9e3b39803fp-56
+
+#define RVV_LN2_HI_F 0.69314718246459960938f
+#define RVV_LN2_LO_F -1.904654323148236017e-09f
+#define RVV_LOG_U1_POLY0_F 0.3027294874e+0f
+#define RVV_LOG_U1_POLY1_F 0.3996108174e+0f
+#define RVV_LOG_U1_POLY2_F 0.6666694880e+0f
 
 #endif /* RVV_LIBMVEC_TRIG_DOUBLE_HELPERS */
