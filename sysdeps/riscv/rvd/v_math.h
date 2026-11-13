@@ -46,6 +46,7 @@
 static const uint64_t class_sNaN = 0x100;
 static const uint64_t class_NaN = 0x300;
 static const uint64_t class_negInf = 0x1;
+static const uint64_t class_posInf = 0x80;
 static const uint64_t class_Inf = 0x81;
 static const uint64_t class_negZero = 0x8;
 static const uint64_t class_Zero = 0x18;
@@ -128,6 +129,7 @@ static const uint64_t class_finite_pos = 0x60;
 #undef MAKE_VBOOL
 #undef MAKE_REINTERPRET
 #undef VFLOAT
+#undef INT
 #undef VINT
 #undef UINT
 #undef VUINT
@@ -237,6 +239,7 @@ static const scalar_t fp_posInf = __builtin_inff ();
   __PASTE5 (__riscv_vreinterpret_v_, A, __PASTE4 (BIT_WIDTH, m, LMUL, _), B,  \
             __PASTE3 (BIT_WIDTH, m, LMUL))
 #define VFLOAT MAKE_VTYPE (vfloat)
+#define INT MAKE_TYPE (int)
 #define VINT MAKE_VTYPE (vint)
 #define UINT MAKE_TYPE (uint)
 #define VUINT MAKE_VTYPE (vuint)
