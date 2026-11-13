@@ -211,6 +211,7 @@ static const scalar_t fp_posInf = __builtin_inff ();
 #define RVV_ONE_OVER_PI_HI_D 0x1.45f306dc9c883p-2
 #define RVV_ONE_OVER_PI_LO_D -0x1.6b01ec5417056p-56
 #define RVV_ONE_OVER_PI_Q63 0x28be60db9391054aLL
+#define RVV_LN2_INV_D 0x1.71547652b82fep+0
 #define RVV_LN2_HI_D 0x1.62e42fefa39efp-1
 #define RVV_LN2_LO_D 0x1.abc9e3b39803fp-56
 #define RVV_LOG2_HI_D 0x1.62e42fefa4000p-1
@@ -239,6 +240,15 @@ static const scalar_t fp_posInf = __builtin_inff ();
 #define RVV_F32_NORMALIZE_THRESHOLD_F 0x1.0p-64f
 /* Scaling both ratio operands by 2^24 preserves the quotient.  */
 #define RVV_F32_RATIO_SCALE_F 0x1.0p24f
+#define RVV_COSH_P_EVEN0_D 0x1.555555555555ap-3
+#define RVV_COSH_P_EVEN1_D 0x1.111111110ef6ap-7
+#define RVV_COSH_P_EVEN2_D 0x1.a01a01b32b633p-13
+#define RVV_COSH_P_EVEN3_D 0x1.71ddef82f4beep-19
+#define RVV_COSH_P_EVEN4_D 0x1.af6eacd796f0bp-26
+#define RVV_COSH_P_ODD0_D 0x1.5555555553aefp-5
+#define RVV_COSH_P_ODD1_D 0x1.6c16c17a09506p-10
+#define RVV_COSH_P_ODD2_D 0x1.a019b37a2b3dfp-16
+#define RVV_COSH_P_ODD3_D 0x1.289788d8bdadfp-22
 
 #define RVV_LN2_HI_F 0.69314718246459960938f
 #define RVV_LN2_LO_F -1.904654323148236017e-09f
