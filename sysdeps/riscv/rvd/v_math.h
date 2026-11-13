@@ -143,6 +143,7 @@ static const scalar_t fp_posInf = __builtin_inff ();
 
 #define EXP_BIAS_F EXP_BIAS
 #define MAN_LEN_F MAN_LEN
+#define fp_posOne_f fp_posOne
 #define fp_posZero_f fp_posZero
 #define fp_posInf_f fp_posInf
 
