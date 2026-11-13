@@ -63,6 +63,8 @@ static const uint64_t class_finite_pos = 0x60;
 #define RVV_LN2_INV_F 0x1.715476p+0f
 #define RVV_LN2_SPLIT_HI_F 0x1.62e400p-1f
 #define RVV_LN2_SPLIT_LO_F 0x1.7f7d1cp-20f
+#define RVV_EXPM1F_MAX 88.72283172607421875f
+#define RVV_EXPM1F_MIN -16.635532333438687f
 #define RVV_EXPM1F_POLY0 0.1980960224e-3f
 #define RVV_EXPM1F_POLY1 0.1394256484e-2f
 #define RVV_EXPM1F_POLY2 0.8333456703e-2f
@@ -223,6 +225,7 @@ static const scalar_t fp_posInf = __builtin_inff ();
 #define fp_posOne_f fp_posOne
 #define fp_posZero_f fp_posZero
 #define fp_posInf_f fp_posInf
+#define fp_negZero_f fp_negZero
 #define fp_negOne_f fp_negOne
 #define fp_sNaN_f fp_sNaN
 #define fp_qNaN_f fp_qNaN
