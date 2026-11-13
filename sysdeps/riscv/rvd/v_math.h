@@ -422,10 +422,59 @@ static const scalar_t fp_posInf = __builtin_inff ();
 #define RVV_ERFINV_LOG_POLY_LEFT1_D 0x1.249249501b1adp-9
 #define RVV_ERFINV_LOG_POLY_LEFT2_D 0x1.c71c47e7189f6p-12
 #define RVV_ERFINV_LOG_POLY_LEFT3_D 0x1.55555555555dbp-4
+#define RVV_ERFCINV_P_TINY_HI0_I -0x8593442eLL
+#define RVV_ERFCINV_P_TINY_HI1_I -0x7f3dc156b1LL
+#define RVV_ERFCINV_P_TINY_HI2_I -0x20dbbc67b1b8LL
+#define RVV_ERFCINV_P_TINY_HI3_I -0x30c75b8264d44LL
+#define RVV_ERFCINV_P_TINY_HI4_I -0x1ab06f39e5addeLL
+#define RVV_ERFCINV_P_TINY_HI5_I -0x3d698fc2964a9cLL
+#define RVV_ERFCINV_P_TINY_HI6_I 0x7f7d6a748d0c2fLL
+#define RVV_ERFCINV_P_TINY_HI7_I 0x18b100818c77848LL
+#define RVV_ERFCINV_P_TINY_HI8_I 0x4be1ed5d031774LL
+#define RVV_ERFCINV_P_TINY_HI9_I 0x156a7e2e54e260LL
+#define RVV_ERFCINV_P_TINY_LO0_I -0x4e7245b3LL
+#define RVV_ERFCINV_P_TINY_LO1_I -0x1f0300096LL
+#define RVV_ERFCINV_P_TINY_LO2_I -0xbc59b742LL
+#define RVV_ERFCINV_P_TINY_LO3_I -0x18a421ab9LL
+#define RVV_ERFCINV_P_TINY_LO4_I -0x180f2a477LL
+#define RVV_ERFCINV_P_TINY_LO5_I 0xc3d4ab0bLL
+#define RVV_ERFCINV_P_TINY_LO6_I 0x1729754e9LL
+#define RVV_ERFCINV_P_TINY_LO7_I 0x1aca73439LL
+#define RVV_ERFCINV_P_TINY_LO8_I -0x3b6c5afbLL
+#define RVV_ERFCINV_P_TINY_LO9_I 0x1a0c336beLL
+#define RVV_ERFCINV_Q_TINY_HI0_I -0x85933cdaLL
+#define RVV_ERFCINV_Q_TINY_HI1_I -0x7f3de4b69fLL
+#define RVV_ERFCINV_Q_TINY_HI2_I -0x20dd8dc1da27LL
+#define RVV_ERFCINV_Q_TINY_HI3_I -0x30dc92d1cd231LL
+#define RVV_ERFCINV_Q_TINY_HI4_I -0x1af5fcee397d58LL
+#define RVV_ERFCINV_Q_TINY_HI5_I -0x42639eeec1d051LL
+#define RVV_ERFCINV_Q_TINY_HI6_I 0x6182b99f6ca998LL
+#define RVV_ERFCINV_Q_TINY_HI7_I 0x17a6848dc07624aLL
+#define RVV_ERFCINV_Q_TINY_HI8_I 0x105ecd6aac52b12LL
+#define RVV_ERFCINV_Q_TINY_HI9_I 0xbc944d4f8282afLL
+#define RVV_ERFCINV_Q_TINY_LO0_I -0xb5b39d61LL
+#define RVV_ERFCINV_Q_TINY_LO1_I -0x151d1cd35LL
+#define RVV_ERFCINV_Q_TINY_LO2_I -0x1706945d7LL
+#define RVV_ERFCINV_Q_TINY_LO3_I 0xabde03f9LL
+#define RVV_ERFCINV_Q_TINY_LO4_I -0xc3530d28LL
+#define RVV_ERFCINV_Q_TINY_LO5_I 0x662b41ecLL
+#define RVV_ERFCINV_Q_TINY_LO6_I 0x938a5e35LL
+#define RVV_ERFCINV_Q_TINY_LO7_I 0x8a0484b7LL
+#define RVV_ERFCINV_Q_TINY_LO8_I 0x1d1e38258LL
+#define RVV_ERFCINV_Q_TINY_LO9_I -0x155b50b48LL
 #define RVV_ERFINV_DELTA_P0_LEFT_D -0x1.ec7dc41c17860p-2
 #define RVV_ERFINV_DELTA_Q0_LEFT_D -0x1.29a0161e99446p-3
 #define RVV_ERFINV_DELTA_P0_RIGHT_D -0x1.d622f4cbe0eeep-2
 #define RVV_ERFINV_DELTA_Q0_RIGHT_D 0x1.f7e7557a34ae6p-2
+/* erfcinv uses the complementary branch labels for these same split
+   correction constants.  */
+#define RVV_ERFCINV_LEFT_THRESHOLD_D 0x1.2p-2
+#define RVV_ERFCINV_TINY_THRESHOLD_D 0x1.0p-52
+#define RVV_ERFCINV_LEFT_SEED_D 0x1.0p-3
+#define RVV_ERFCINV_SCALE_X_D 0x1.0p60
+#define RVV_ERFCINV_TINY_T_SCALE_D 0x1.0p64
+#define RVV_ERFCINV_TINY_T_SCALE_INV_D 0x1.0p-64
+#define RVV_ERFCINV_TINY_DF_SCALE_D 0x1.0p-34
 #define RVV_LN10_HI_D 0x1.26bb1bbb55516p+1
 #define RVV_LN10_LO_D -0x1.f48ad494ea3e9p-53
 #define RVV_EXP10_X_MAX_D 0x1.36p+8
@@ -1900,6 +1949,15 @@ RVV_LIBMVEC_IMPL_NAME (inverse_sqrtx, LMUL)
   t_lo = __riscv_vfmul (t_lo, t_hi, vlen);
   t_lo = __riscv_vfmul (t_lo, t_scale_inv, vlen);
   *t = __riscv_vadd (*t, __riscv_vfcvt_x (t_lo, vlen), vlen);
+}
+static inline VINT
+RVV_LIBMVEC_IMPL_NAME (inverse_update_p_lo, LMUL)
+  (int64_t coeff, VINT t, VINT p_hi, VINT p_lo, size_t vlen)
+{
+  p_lo = PSTEP_I_HI (coeff, t, p_lo, vlen);
+  VINT p_tmp = __riscv_vmul (t, p_hi, vlen);
+  p_tmp = VSRL_I_AS_U (p_tmp, 30, vlen);
+  return __riscv_vadd (p_lo, p_tmp, vlen);
 }
 
 #  undef RVV_INVERSE_HELPERS_THIS_LMUL
