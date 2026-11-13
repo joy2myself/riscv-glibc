@@ -130,6 +130,7 @@ FUNC_CONFIGS: Dict[str, Dict[str, object]] = {
     "erfinv": {"scalar_impl": None},
     "erfcinv": {"scalar_impl": None},
     "expint1": {"scalar_impl": None},
+    "logp1": {"input_alias": "log1p"},
     "fastcosf": {"input_alias": "cosf", "scalar_impl": "cosf"},
     "fastsinf": {"input_alias": "sinf", "scalar_impl": "sinf"},
     "fastpowf": {"input_alias": "powf", "scalar_impl": "powf"},
