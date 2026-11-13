@@ -154,6 +154,7 @@ static const uint64_t class_finite_pos = 0x60;
 #undef MAN_LEN
 #undef EXP_BIAS_F
 #undef MAN_LEN_F
+#undef BIT_WIDTH_F
 #undef fp_negOne_f
 #undef fp_sNaN_f
 
@@ -197,6 +198,7 @@ static const scalar_t fp_posInf = __builtin_inff ();
 
 #define EXP_BIAS_F EXP_BIAS
 #define MAN_LEN_F MAN_LEN
+#define BIT_WIDTH_F BIT_WIDTH
 #define fp_posOne_f fp_posOne
 #define fp_posZero_f fp_posZero
 #define fp_posInf_f fp_posInf
@@ -330,6 +332,24 @@ static const scalar_t fp_posInf = __builtin_inff ();
 #define RVV_LOG_U1_POLY0_F 0.3027294874e+0f
 #define RVV_LOG_U1_POLY1_F 0.3996108174e+0f
 #define RVV_LOG_U1_POLY2_F 0.6666694880e+0f
+/* The sine/cosine reconstruction is shared by the trig-pi graphs.
+   Keep their common coefficients separate from routine EH boundaries.  */
+#define RVV_LIBMVEC_TRIGPI_TINY_EXPONENT 99u
+#define RVV_TRIGPI_RANGE_MAX4_F 8.0e6f
+#define RVV_TRIGPI_POLY_COS0_F 0.3093842054e-6f
+#define RVV_TRIGPI_POLY_SIN0_F -0.2430611801e-7f
+#define RVV_TRIGPI_POLY_COS1_F -0.3657307388e-4f
+#define RVV_TRIGPI_POLY_SIN1_F 0.3590577080e-5f
+#define RVV_TRIGPI_POLY_COS2_F 0.2490393585e-2f
+#define RVV_TRIGPI_POLY_SIN2_F -0.3259917721e-3f
+#define RVV_TRIGPI_DF_FIRST_COS_HI_F -0.080745510756969451904f
+#define RVV_TRIGPI_DF_FIRST_COS_LO_F -1.3373665339076936258e-09f
+#define RVV_TRIGPI_DF_FIRST_SIN_HI_F 0.015854343771934509277f
+#define RVV_TRIGPI_DF_FIRST_SIN_LO_F 4.4940051354032242811e-10f
+#define RVV_TRIGPI_DF_SECOND_COS_HI_F 0.78539818525314331055f
+#define RVV_TRIGPI_DF_SECOND_COS_LO_F -2.1857338617566484855e-08f
+#define RVV_TRIGPI_DF_SECOND_SIN_HI_F -0.30842512845993041992f
+#define RVV_TRIGPI_DF_SECOND_SIN_LO_F -9.0728339030733922277e-09f
 
 /* Shared log-pair polynomial in the squared atanh variable.  */
 #define RVV_LOGK2F_POLY0_F 0.2392828464508056640625f
