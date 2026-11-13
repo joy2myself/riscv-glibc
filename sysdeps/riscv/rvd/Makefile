@@ -44,6 +44,7 @@ libmvec-source-original-routines = \
   v_f_lgammaf_original \
   v_f_log10f_original \
   v_f_log10p1f_original \
+  v_f_log1pf_original \
 
 libmvec-sysdep_routines += $(libmvec-source-original-routines)
 libmvec-routines += $(libmvec-sysdep_routines)

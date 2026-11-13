@@ -49,6 +49,24 @@ rvv_f64_to_f32_dynamic (double value)
   return result;
 }
 
+/* Overloaded masked primitives.  Unlike the explicitly typed VF*_VV/VF
+   adapters below, the intrinsic overload follows the operands' types.
+   Each argument is evaluated once; mask policy is supplied by the caller.  */
+#define RVV_VFADD_M(mask, a, b, vlen) \
+  __riscv_vfadd ((mask), (a), (b), (vlen))
+#define RVV_VFSUB_M(mask, a, b, vlen) \
+  __riscv_vfsub ((mask), (a), (b), (vlen))
+#define RVV_VFMUL_M(mask, a, b, vlen) \
+  __riscv_vfmul ((mask), (a), (b), (vlen))
+#define RVV_VFDIV_M(mask, a, b, vlen) \
+  __riscv_vfdiv ((mask), (a), (b), (vlen))
+#define RVV_VFMADD_M(mask, a, b, c, vlen) \
+  __riscv_vfmadd ((mask), (a), (b), (c), (vlen))
+#define RVV_VFMSUB_M(mask, a, b, c, vlen) \
+  __riscv_vfmsub ((mask), (a), (b), (c), (vlen))
+#define RVV_VFNMSUB_M(mask, a, b, c, vlen) \
+  __riscv_vfnmsub ((mask), (a), (b), (c), (vlen))
+
 #define __MAKE_VMERGE_VVM(T) \
   __VCFG_PASTE5 (__riscv_vmerge_vvm_, T, BIT_WIDTH, m, LMUL)
 #define __MAKE_VMERGE_VXM(T) \
