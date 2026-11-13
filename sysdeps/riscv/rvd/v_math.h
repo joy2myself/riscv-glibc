@@ -59,6 +59,8 @@ static const uint64_t class_finite_pos = 0x60;
 #define RVV_HALF_F 0.5f
 #define RVV_TWO_F 2.0f
 
+#define RVV_EXP2_MAX_INPUT_F 128.0f
+
 /* Scalar constants shared by single-precision trigonometric reductions.
    The exponent-selected rempif table remains indexed data; the values
    below are compile-time constants.  */
@@ -141,6 +143,8 @@ static const scalar_t fp_posInf = __builtin_inff ();
 
 #define EXP_BIAS_F EXP_BIAS
 #define MAN_LEN_F MAN_LEN
+#define fp_posZero_f fp_posZero
+#define fp_posInf_f fp_posInf
 
 /* For MAKE_VBOOL, the value is BIT_WIDTH/LMUL for the current element size. */
 #if (BIT_WIDTH == 64)
@@ -227,6 +231,8 @@ static const scalar_t fp_posInf = __builtin_inff ();
 #define RVV_COSPI_POLY_LEFT_OUTER_B -0x1.5555555555548p-3
 #define RVV_COSPI_POLY_LEFT_INNER_A -0x1.6c16c16c1450cp-10
 #define RVV_COSPI_POLY_LEFT_INNER_B 0x1.111111110f730p-7
+#define RVV_FLT_MIN_F 0x1.0p-126f
+#define RVV_FLT_MAX_F 0x1.fffffep+127f
 #define RVV_SQRT_FLT_MAX_F 1.8446743e19f
 /* Exact power-of-two normalization preserves the matching exponent bias.  */
 #define RVV_F32_NORMALIZE_SCALE_F 0x1.0p64f
@@ -737,6 +743,43 @@ RVV_LIBMVEC_IMPL_NAME (sleef_f32_power_of_two, LMUL) (VINT q, size_t vlen)
   return I_AS_F (__riscv_vsll (biased, MAN_LEN_F, vlen));
 }
 #  undef RVV_F32_POWER_OF_TWO_HELPERS_THIS_LMUL
+# endif
+#endif
+
+#if (BIT_WIDTH == 32) && (defined (RVV_NEED_F32_SCALE_TWO_STEPS) || RVV_F32_LOAD_EXP)
+# if (LMUL == 1)
+#  ifndef RVV_F32_SCALE_TWO_STEPS_HELPERS_M1
+#   define RVV_F32_SCALE_TWO_STEPS_HELPERS_M1
+#   define RVV_F32_SCALE_TWO_STEPS_HELPERS_THIS_LMUL
+#  endif
+# elif (LMUL == 2)
+#  ifndef RVV_F32_SCALE_TWO_STEPS_HELPERS_M2
+#   define RVV_F32_SCALE_TWO_STEPS_HELPERS_M2
+#   define RVV_F32_SCALE_TWO_STEPS_HELPERS_THIS_LMUL
+#  endif
+# elif (LMUL == 4)
+#  ifndef RVV_F32_SCALE_TWO_STEPS_HELPERS_M4
+#   define RVV_F32_SCALE_TWO_STEPS_HELPERS_M4
+#   define RVV_F32_SCALE_TWO_STEPS_HELPERS_THIS_LMUL
+#  endif
+# elif (LMUL == 8)
+#  ifndef RVV_F32_SCALE_TWO_STEPS_HELPERS_M8
+#   define RVV_F32_SCALE_TWO_STEPS_HELPERS_M8
+#   define RVV_F32_SCALE_TWO_STEPS_HELPERS_THIS_LMUL
+#  endif
+# endif
+# ifdef RVV_F32_SCALE_TWO_STEPS_HELPERS_THIS_LMUL
+static inline VFLOAT
+RVV_LIBMVEC_IMPL_NAME (sleef_f32_scale_two_steps, LMUL)
+  (VFLOAT d, VINT q, size_t vlen)
+{
+  VINT q_half = __riscv_vsra (q, 1, vlen);
+  VINT q_rest = __riscv_vsub (q, q_half, vlen);
+  VFLOAT p_half = RVV_LIBMVEC_IMPL_NAME (sleef_f32_power_of_two, LMUL) (q_half, vlen);
+  VFLOAT p_rest = RVV_LIBMVEC_IMPL_NAME (sleef_f32_power_of_two, LMUL) (q_rest, vlen);
+  return VFMUL_VV (VFMUL_VV (d, p_half, vlen), p_rest, vlen);
+}
+#  undef RVV_F32_SCALE_TWO_STEPS_HELPERS_THIS_LMUL
 # endif
 #endif
 

@@ -32,6 +32,23 @@ __BEGIN_DECLS
 #define __VCFG_PASTE5_BASE(A, B, C, D, E) A##B##C##D##E
 #define __VCFG_PASTE5(A, B, C, D, E) __VCFG_PASTE5_BASE (A, B, C, D, E)
 
+/* Narrow a scalar binary64 operand using the current FRM.  The explicit
+   instruction retains the conversion and its exception effects, even
+   when the result is discarded.  Preserve the existing volatile/memory
+   boundary around FRM changes; an ordinary cast or a float literal can
+   be folded at compile time instead.  Kernels that depend on runtime
+   narrowing use this at the required conversion point.  */
+static inline float
+rvv_f64_to_f32_dynamic (double value)
+{
+  float result;
+  __asm__ __volatile__ ("fcvt.s.d %0, %1"
+                        : "=f" (result)
+                        : "f" (value)
+                        : "memory");
+  return result;
+}
+
 #define __MAKE_VMERGE_VVM(T) \
   __VCFG_PASTE5 (__riscv_vmerge_vvm_, T, BIT_WIDTH, m, LMUL)
 #define __MAKE_VMERGE_VXM(T) \
