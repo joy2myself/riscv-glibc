@@ -71,6 +71,7 @@ static const uint64_t class_finite_pos = 0x60;
 #define RVV_EXPM1F_POLY3 0.4166637361e-1f
 #define RVV_EXPM1F_TAYLOR_C \
   0.166666659414234244790680580464e+0f
+#define RVV_EXPM1F_MIN_SUBNORMAL 0x1.0p-149f
 
 /* Exponential polynomial used by expf and the fastpowf reconstruction.
    The expm1 pair graph above has a distinct coefficient set.  */
