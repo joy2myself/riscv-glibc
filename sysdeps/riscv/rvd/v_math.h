@@ -227,6 +227,8 @@ static const scalar_t fp_posInf = __builtin_inff ();
 /* Exact power-of-two normalization preserves the matching exponent bias.  */
 #define RVV_F32_NORMALIZE_SCALE_F 0x1.0p64f
 #define RVV_F32_NORMALIZE_THRESHOLD_F 0x1.0p-64f
+/* Scaling both ratio operands by 2^24 preserves the quotient.  */
+#define RVV_F32_RATIO_SCALE_F 0x1.0p24f
 
 #define RVV_LN2_HI_F 0.69314718246459960938f
 #define RVV_LN2_LO_F -1.904654323148236017e-09f
@@ -1069,6 +1071,17 @@ RVV_LIBMVEC_IMPL_NAME (rvv_select_i_lt_f32, LMUL)
 #  endif
 # endif
 # ifdef RVV_LIBMVEC_ATAN2F_HELPERS_THIS_LMUL
+static inline VFLOAT
+RVV_LIBMVEC_IMPL_NAME (atan2f_inf_value, LMUL)
+  (VFLOAT d, VFLOAT m, size_t vlen)
+{
+  VUINT abs_d = __riscv_vand (F_AS_U (d), 0x7fffffff, vlen);
+  VBOOL is_inf = __riscv_vmseq (abs_d, 0x7f800000, vlen);
+  VUINT sign = __riscv_vand (F_AS_U (d), 0x80000000, vlen);
+  VUINT out_bits = __riscv_vor (F_AS_U (m), sign, vlen);
+  VFLOAT out = U_AS_F (out_bits);
+  return __riscv_vmerge (VFMV_VF (0.0f, vlen), out, is_inf, vlen);
+}
 
 static inline void
 RVV_LIBMVEC_IMPL_NAME (atan2f_finite_pair, LMUL)
@@ -1163,6 +1176,18 @@ RVV_LIBMVEC_IMPL_NAME (atan2f_finite_pair, LMUL)
 #  endif
 # endif
 # ifdef RVV_ATAN_HELPERS_THIS_LMUL
+static inline VFLOAT
+RVV_LIBMVEC_IMPL_NAME (atan2f_original_inf_value, LMUL)
+  (VFLOAT d, VFLOAT m, size_t vlen)
+{
+  VUINT abs_d = __riscv_vand (F_AS_U (d), 0x7fffffff, vlen);
+  VBOOL is_inf = __riscv_vmseq (abs_d, 0x7f800000, vlen);
+  VUINT sign = __riscv_vand (F_AS_U (d), 0x80000000, vlen);
+  VUINT out_bits = __riscv_vor (F_AS_U (m), sign, vlen);
+  VUINT selected = __riscv_vmerge (VMVU_VX (0, vlen), out_bits, is_inf,
+                                   vlen);
+  return U_AS_F (selected);
+}
 
 static inline void
 RVV_LIBMVEC_IMPL_NAME (atan2f_original_finite_pair, LMUL)
