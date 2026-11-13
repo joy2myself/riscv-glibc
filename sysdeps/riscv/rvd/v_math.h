@@ -396,6 +396,16 @@ static const scalar_t fp_posInf = __builtin_inff ();
     }                                                                         \
   while (0)
 
+#define RVV_DFNEG_VF2(a_hi, a_lo, r_hi, r_lo, vlen)                           \
+  do                                                                          \
+    {                                                                         \
+      VFLOAT _a_hi = (a_hi);                                                  \
+      VFLOAT _a_lo = (a_lo);                                                  \
+      (r_hi) = VFNEG_V (_a_hi, (vlen));                                       \
+      (r_lo) = VFNEG_V (_a_lo, (vlen));                                       \
+    }                                                                         \
+  while (0)
+
 #define RVV_DFADD_VF_VF(x, y, r_hi, r_lo, vlen)                               \
   do                                                                          \
     {                                                                         \
@@ -453,6 +463,19 @@ static const scalar_t fp_posInf = __builtin_inff ();
       VFLOAT _t = VFADD_VV (VFSUB_VV (_x_hi, _s, (vlen)), _y, (vlen));        \
       (r_hi) = _s;                                                            \
       (r_lo) = VFADD_VV (_t, _x_lo, (vlen));                                  \
+    }                                                                         \
+  while (0)
+
+#define RVV_DFADD_VF_VF2(x, y_hi, y_lo, r_hi, r_lo, vlen)                     \
+  do                                                                          \
+    {                                                                         \
+      VFLOAT _x = (x);                                                        \
+      VFLOAT _y_hi = (y_hi);                                                  \
+      VFLOAT _y_lo = (y_lo);                                                  \
+      VFLOAT _s = VFADD_VV (_x, _y_hi, (vlen));                               \
+      VFLOAT _t = VFADD_VV (VFSUB_VV (_x, _s, (vlen)), _y_hi, (vlen));        \
+      (r_hi) = _s;                                                            \
+      (r_lo) = VFADD_VV (_t, _y_lo, (vlen));                                  \
     }                                                                         \
   while (0)
 
@@ -925,3 +948,261 @@ RVV_LIBMVEC_IMPL_NAME (sleef_f32_log_pair, LMUL)
   while (0)
 
 #endif /* RVV_CLEAN_F32_DF_HELPERS */
+
+/* The atanf family uses these two generic float-float operations from the
+   common helper family.  Keep them in v_math.h so the routine skeletons do
+   not need a private helper header; the remaining generic operations can be
+   added here by their first real user.  */
+#ifndef RVV_VFLOAT2_COMMON_HELPERS
+# define RVV_VFLOAT2_COMMON_HELPERS
+
+# define VSEL_VF2_VO(o, a_hi, a_lo, b_hi, b_lo, r_hi, r_lo, vlen)             \
+  do                                                                          \
+    {                                                                         \
+      (r_hi) = __riscv_vmerge ((b_hi), (a_hi), (o), (vlen));                  \
+      (r_lo) = __riscv_vmerge ((b_lo), (a_lo), (o), (vlen));                  \
+    }                                                                         \
+  while (0)
+
+#endif /* RVV_VFLOAT2_COMMON_HELPERS */
+
+/* Fixed scalar coefficients and endpoint constants for the single-precision
+   atan family.  */
+#ifndef RVV_ATANF_CONSTANTS
+# define RVV_ATANF_CONSTANTS
+/* Polynomial shared by the single-precision atan kernels.  */
+# define RVV_ATANF_POLY0_F -0.00176397908944636583328247f
+# define RVV_ATANF_POLY1_F 0.0107900900766253471374512f
+# define RVV_ATANF_POLY2_F -0.0309564601629972457885742f
+# define RVV_ATANF_POLY3_F 0.0577365085482597351074219f
+# define RVV_ATANF_POLY4_F -0.0838950723409652709960938f
+# define RVV_ATANF_POLY5_F 0.109463557600975036621094f
+# define RVV_ATANF_POLY6_F -0.142626821994781494140625f
+# define RVV_ATANF_POLY7_F 0.199983194470405578613281f
+# define RVV_ATANF_POLY8_F -0.333332866430282592773438f
+
+# define RVV_ATANF_NORM_PI2_F 0.5f
+#endif
+
+/* Exact small binary32 operations shared by clean and source kernels.  */
+#if BIT_WIDTH == 32
+# if (LMUL == 1)
+#  ifndef RVV_F32_COMMON_HELPERS_M1
+#   define RVV_F32_COMMON_HELPERS_M1
+#   define RVV_F32_COMMON_HELPERS_THIS_LMUL
+#  endif
+# elif (LMUL == 2)
+#  ifndef RVV_F32_COMMON_HELPERS_M2
+#   define RVV_F32_COMMON_HELPERS_M2
+#   define RVV_F32_COMMON_HELPERS_THIS_LMUL
+#  endif
+# elif (LMUL == 4)
+#  ifndef RVV_F32_COMMON_HELPERS_M4
+#   define RVV_F32_COMMON_HELPERS_M4
+#   define RVV_F32_COMMON_HELPERS_THIS_LMUL
+#  endif
+# elif (LMUL == 8)
+#  ifndef RVV_F32_COMMON_HELPERS_M8
+#   define RVV_F32_COMMON_HELPERS_M8
+#   define RVV_F32_COMMON_HELPERS_THIS_LMUL
+#  endif
+# endif
+# ifdef RVV_F32_COMMON_HELPERS_THIS_LMUL
+static inline VINT
+RVV_LIBMVEC_IMPL_NAME (rvv_select_i_lt_f32, LMUL)
+  (VFLOAT f0, VFLOAT f1, VINT x, VINT y, size_t vlen)
+{
+  VBOOL m = __riscv_vmflt (f0, f1, vlen);
+  return __riscv_vmerge (y, x, m, vlen);
+}
+
+#  undef RVV_F32_COMMON_HELPERS_THIS_LMUL
+# endif
+#endif
+
+/* Shared clean atan2f graph requested by atanf and the atan2f pair.  The
+   distinct source atan graph below is not selected by entry naming.  */
+#if (BIT_WIDTH == 32) && defined (RVV_NEED_CLEAN_F32_ATAN)
+# if (LMUL == 1)
+#  ifndef RVV_LIBMVEC_ATAN2F_HELPERS_M1
+#   define RVV_LIBMVEC_ATAN2F_HELPERS_M1
+#   define RVV_LIBMVEC_ATAN2F_HELPERS_THIS_LMUL
+#  endif
+# elif (LMUL == 2)
+#  ifndef RVV_LIBMVEC_ATAN2F_HELPERS_M2
+#   define RVV_LIBMVEC_ATAN2F_HELPERS_M2
+#   define RVV_LIBMVEC_ATAN2F_HELPERS_THIS_LMUL
+#  endif
+# elif (LMUL == 4)
+#  ifndef RVV_LIBMVEC_ATAN2F_HELPERS_M4
+#   define RVV_LIBMVEC_ATAN2F_HELPERS_M4
+#   define RVV_LIBMVEC_ATAN2F_HELPERS_THIS_LMUL
+#  endif
+# elif (LMUL == 8)
+#  ifndef RVV_LIBMVEC_ATAN2F_HELPERS_M8
+#   define RVV_LIBMVEC_ATAN2F_HELPERS_M8
+#   define RVV_LIBMVEC_ATAN2F_HELPERS_THIS_LMUL
+#  endif
+# endif
+# ifdef RVV_LIBMVEC_ATAN2F_HELPERS_THIS_LMUL
+
+static inline void
+RVV_LIBMVEC_IMPL_NAME (atan2f_finite_pair, LMUL)
+  (VFLOAT y_hi, VFLOAT y_lo, VFLOAT x_hi, VFLOAT x_lo, VFLOAT *r_hi,
+   VFLOAT *r_lo, size_t vlen)
+{
+  VINT q = RVV_LIBMVEC_IMPL_NAME (rvv_select_i_lt_f32, LMUL)
+    (x_hi, VFMV_VF (0.0f, vlen), VMVI_VX (-2, vlen), VMVI_VX (0, vlen),
+     vlen);
+  VBOOL p = __riscv_vmflt (x_hi, 0.0f, vlen);
+  VUINT sign = VMVU_VX (0x80000000, vlen);
+  VUINT flip = __riscv_vmerge (VMVU_VX (0, vlen), sign, p, vlen);
+  x_hi = U_AS_F (__riscv_vxor (F_AS_U (x_hi), flip, vlen));
+  x_lo = U_AS_F (__riscv_vxor (F_AS_U (x_lo), flip, vlen));
+
+  q = RVV_LIBMVEC_IMPL_NAME (rvv_select_i_lt_f32, LMUL)
+    (x_hi, y_hi, __riscv_vadd (q, 1, vlen), q, vlen);
+  p = __riscv_vmflt (x_hi, y_hi, vlen);
+
+  VFLOAT neg_x_hi, neg_x_lo;
+  RVV_DFNEG_VF2 (x_hi, x_lo, neg_x_hi, neg_x_lo, vlen);
+
+  VFLOAT s_hi, s_lo, t_hi, t_lo;
+  VSEL_VF2_VO (p, neg_x_hi, neg_x_lo, y_hi, y_lo, s_hi, s_lo, vlen);
+  VSEL_VF2_VO (p, y_hi, y_lo, x_hi, x_lo, t_hi, t_lo, vlen);
+
+  RVV_DFDIV_VF2_VF2
+    (s_hi, s_lo, t_hi, t_lo, s_hi, s_lo, vlen);
+  RVV_DFSQU_VF2
+    (s_hi, s_lo, t_hi, t_lo, vlen);
+  RVV_DFNORMALIZE_VF2
+    (t_hi, t_lo, t_hi, t_lo, vlen);
+
+  VFLOAT u = VFMV_VF (RVV_ATANF_POLY0_F, vlen);
+  u = __riscv_vfmadd (u, t_hi, VFMV_VF (RVV_ATANF_POLY1_F, vlen), vlen);
+  u = __riscv_vfmadd (u, t_hi, VFMV_VF (RVV_ATANF_POLY2_F, vlen), vlen);
+  u = __riscv_vfmadd (u, t_hi, VFMV_VF (RVV_ATANF_POLY3_F, vlen), vlen);
+  u = __riscv_vfmadd (u, t_hi, VFMV_VF (RVV_ATANF_POLY4_F, vlen), vlen);
+  u = __riscv_vfmadd (u, t_hi, VFMV_VF (RVV_ATANF_POLY5_F, vlen), vlen);
+  u = __riscv_vfmadd (u, t_hi, VFMV_VF (RVV_ATANF_POLY6_F, vlen), vlen);
+  u = __riscv_vfmadd (u, t_hi, VFMV_VF (RVV_ATANF_POLY7_F, vlen), vlen);
+
+  VFLOAT u_t = __riscv_vfmul (u, t_hi, vlen);
+  VFLOAT poly_hi, poly_lo;
+  RVV_DFADD_VF_VF
+    (VFMV_VF (RVV_ATANF_POLY8_F, vlen), u_t, poly_hi, poly_lo, vlen);
+  RVV_DFMUL_VF2_VF2
+    (t_hi, t_lo, poly_hi, poly_lo, t_hi, t_lo, vlen);
+
+  VFLOAT sum_hi, sum_lo;
+  RVV_DFADD_VF_VF2
+    (VFMV_VF (1.0f, vlen), t_hi, t_lo, sum_hi, sum_lo, vlen);
+  RVV_DFMUL_VF2_VF2
+    (s_hi, s_lo, sum_hi, sum_lo, t_hi, t_lo, vlen);
+
+  VFLOAT qf = __riscv_vfcvt_f (q, vlen);
+  VFLOAT add_hi, add_lo;
+  RVV_DFMUL_VF2_VF
+    (VFMV_VF (RVV_PIBY2_F, vlen),
+     VFMV_VF (RVV_PIBY2_LO_F, vlen), qf,
+     add_hi, add_lo, vlen);
+
+  RVV_DFADD_VF2_VF2
+    (add_hi, add_lo, t_hi, t_lo, *r_hi, *r_lo, vlen);
+}
+#  undef RVV_LIBMVEC_ATAN2F_HELPERS_THIS_LMUL
+# endif
+#endif
+
+/* Shared original atan2f graph used by atan2f/atan2pif and atanf/atanpif.
+   Retain its source operation graph independently of the clean core.  */
+#if (BIT_WIDTH == 32) && defined (RVV_NEED_F32_ATAN)
+# if (LMUL == 1)
+#  ifndef RVV_ATAN_HELPERS_M1
+#   define RVV_ATAN_HELPERS_M1
+#   define RVV_ATAN_HELPERS_THIS_LMUL
+#  endif
+# elif (LMUL == 2)
+#  ifndef RVV_ATAN_HELPERS_M2
+#   define RVV_ATAN_HELPERS_M2
+#   define RVV_ATAN_HELPERS_THIS_LMUL
+#  endif
+# elif (LMUL == 4)
+#  ifndef RVV_ATAN_HELPERS_M4
+#   define RVV_ATAN_HELPERS_M4
+#   define RVV_ATAN_HELPERS_THIS_LMUL
+#  endif
+# elif (LMUL == 8)
+#  ifndef RVV_ATAN_HELPERS_M8
+#   define RVV_ATAN_HELPERS_M8
+#   define RVV_ATAN_HELPERS_THIS_LMUL
+#  endif
+# endif
+# ifdef RVV_ATAN_HELPERS_THIS_LMUL
+
+static inline void
+RVV_LIBMVEC_IMPL_NAME (atan2f_original_finite_pair, LMUL)
+  (VFLOAT y_hi, VFLOAT y_lo, VFLOAT x_hi, VFLOAT x_lo,
+   VFLOAT *r_hi, VFLOAT *r_lo,
+   size_t vlen)
+{
+  VINT q = RVV_LIBMVEC_IMPL_NAME (rvv_select_i_lt_f32, LMUL)
+    (x_hi, VFMV_VF (0.0f, vlen), VMVI_VX (-2, vlen), VMVI_VX (0, vlen),
+     vlen);
+  VBOOL p = __riscv_vmflt (x_hi, 0.0f, vlen);
+  VUINT sign = VMVU_VX (0x80000000, vlen);
+  VUINT flip = __riscv_vmerge (VMVU_VX (0, vlen), sign, p, vlen);
+  x_hi = U_AS_F (__riscv_vxor (F_AS_U (x_hi), flip, vlen));
+  x_lo = U_AS_F (__riscv_vxor (F_AS_U (x_lo), flip, vlen));
+
+  q = RVV_LIBMVEC_IMPL_NAME (rvv_select_i_lt_f32, LMUL)
+    (x_hi, y_hi, __riscv_vadd (q, 1, vlen), q, vlen);
+  p = __riscv_vmflt (x_hi, y_hi, vlen);
+
+  VFLOAT neg_x_hi, neg_x_lo;
+  RVV_DFNEG_VF2 (x_hi, x_lo, neg_x_hi, neg_x_lo, vlen);
+
+  VFLOAT s_hi = __riscv_vmerge (y_hi, neg_x_hi, p, vlen);
+  VFLOAT s_lo = __riscv_vmerge (y_lo, neg_x_lo, p, vlen);
+  VFLOAT t_hi = __riscv_vmerge (x_hi, y_hi, p, vlen);
+  VFLOAT t_lo = __riscv_vmerge (x_lo, y_lo, p, vlen);
+
+  RVV_DFDIV_VF2_VF2 (s_hi, s_lo, t_hi, t_lo,
+                     s_hi, s_lo, vlen);
+  RVV_DFSQU_VF2 (s_hi, s_lo, t_hi, t_lo, vlen);
+  RVV_DFNORMALIZE_VF2 (t_hi, t_lo, t_hi, t_lo, vlen);
+
+  VFLOAT u = VFMV_VF (RVV_ATANF_POLY0_F, vlen);
+  u = VFMADD_VV (u, t_hi, VFMV_VF (RVV_ATANF_POLY1_F, vlen), vlen);
+  u = VFMADD_VV (u, t_hi, VFMV_VF (RVV_ATANF_POLY2_F, vlen), vlen);
+  u = VFMADD_VV (u, t_hi, VFMV_VF (RVV_ATANF_POLY3_F, vlen), vlen);
+  u = VFMADD_VV (u, t_hi, VFMV_VF (RVV_ATANF_POLY4_F, vlen), vlen);
+  u = VFMADD_VV (u, t_hi, VFMV_VF (RVV_ATANF_POLY5_F, vlen), vlen);
+  u = VFMADD_VV (u, t_hi, VFMV_VF (RVV_ATANF_POLY6_F, vlen), vlen);
+  u = VFMADD_VV (u, t_hi, VFMV_VF (RVV_ATANF_POLY7_F, vlen), vlen);
+
+  VFLOAT u_t = VFMUL_VV (u, t_hi, vlen);
+  VFLOAT poly_hi, poly_lo;
+  RVV_DFADD_VF_VF
+    (VFMV_VF (RVV_ATANF_POLY8_F, vlen), u_t, poly_hi, poly_lo, vlen);
+  RVV_DFMUL_VF2_VF2 (t_hi, t_lo, poly_hi, poly_lo,
+                     t_hi, t_lo, vlen);
+
+  VFLOAT sum_hi, sum_lo;
+  RVV_DFADD_VF_VF2 (VFMV_VF (1.0f, vlen), t_hi, t_lo,
+                    sum_hi, sum_lo, vlen);
+  RVV_DFMUL_VF2_VF2 (s_hi, s_lo, sum_hi, sum_lo,
+                     t_hi, t_lo, vlen);
+
+  VFLOAT qf = __riscv_vfcvt_f (q, vlen);
+  VFLOAT add_hi, add_lo;
+  RVV_DFMUL_VF2_VF
+    (VFMV_VF (RVV_PIBY2_F, vlen),
+     VFMV_VF (RVV_PIBY2_LO_F, vlen), qf,
+     add_hi, add_lo, vlen);
+  RVV_DFADD_VF2_VF2 (add_hi, add_lo, t_hi, t_lo,
+                     *r_hi, *r_lo, vlen);
+}
+#  undef RVV_ATAN_HELPERS_THIS_LMUL
+# endif
+#endif
