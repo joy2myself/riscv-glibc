@@ -19,30 +19,30 @@
 #ifndef V_MATH_VARIANTS_H
 #define V_MATH_VARIANTS_H
 
-#define RVV_LIBMVEC_VARIANTS_F64(X)                                          \
-  X (1, 2)                                                                   \
-  X (1, 4)                                                                   \
-  X (2, 2)                                                                   \
-  X (2, 4)                                                                   \
-  X (2, 8)                                                                   \
-  X (4, 4)                                                                   \
-  X (4, 8)                                                                   \
-  X (4, 16)                                                                  \
-  X (8, 8)                                                                   \
-  X (8, 16)                                                                  \
+#define RVV_LIBMVEC_VARIANTS_F64(X)                                           \
+  X (1, 2)                                                                    \
+  X (1, 4)                                                                    \
+  X (2, 2)                                                                    \
+  X (2, 4)                                                                    \
+  X (2, 8)                                                                    \
+  X (4, 4)                                                                    \
+  X (4, 8)                                                                    \
+  X (4, 16)                                                                   \
+  X (8, 8)                                                                    \
+  X (8, 16)                                                                   \
   X (8, 32)
 
-#define RVV_LIBMVEC_VARIANTS_F32(X)                                          \
-  X (1, 4)                                                                   \
-  X (1, 8)                                                                   \
-  X (2, 4)                                                                   \
-  X (2, 8)                                                                   \
-  X (2, 16)                                                                  \
-  X (4, 8)                                                                   \
-  X (4, 16)                                                                  \
-  X (4, 32)                                                                  \
-  X (8, 16)                                                                  \
-  X (8, 32)                                                                  \
+#define RVV_LIBMVEC_VARIANTS_F32(X)                                           \
+  X (1, 4)                                                                    \
+  X (1, 8)                                                                    \
+  X (2, 4)                                                                    \
+  X (2, 8)                                                                    \
+  X (2, 16)                                                                   \
+  X (4, 8)                                                                    \
+  X (4, 16)                                                                   \
+  X (4, 32)                                                                   \
+  X (8, 16)                                                                   \
+  X (8, 32)                                                                   \
   X (8, 64)
 
 #endif

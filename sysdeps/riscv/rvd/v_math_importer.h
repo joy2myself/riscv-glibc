@@ -98,12 +98,12 @@
 #include V_MATH_IMPL
 
 /* Exported wrappers for each LMUL/SIMDLEN pair.  */
-#define RVV_LIBMVEC_DEFINE_WRAPPER(lmul, simdlen)                           \
-  RVV_LIBMVEC_VFLOAT (lmul)                                                 \
-  V_NAME_D1 (lmul, simdlen, V_MATH_FUNC) (RVV_LIBMVEC_VFLOAT (lmul) x)      \
-  {                                                                         \
-    size_t vlen = RVV_LIBMVEC_VSETVL (lmul) (simdlen);                      \
-    return RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, lmul) (x, vlen);             \
+#define RVV_LIBMVEC_DEFINE_WRAPPER(lmul, simdlen)                             \
+  RVV_LIBMVEC_VFLOAT (lmul)                                                   \
+  V_NAME_D1 (lmul, simdlen, V_MATH_FUNC) (RVV_LIBMVEC_VFLOAT (lmul) x)        \
+  {                                                                           \
+    size_t vlen = RVV_LIBMVEC_VSETVL (lmul) (simdlen);                        \
+    return RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, lmul) (x, vlen);               \
   }
 
 #define X(lmul, simdlen) RVV_LIBMVEC_DEFINE_WRAPPER (lmul, simdlen)

@@ -35,13 +35,13 @@ supported (void)
   struct riscv_hwprobe pair = { .key = RISCV_HWPROBE_KEY_IMA_EXT_0 };
   if (__riscv_hwprobe (&pair, 1, 0, NULL, 0) != 0)
   {
-    printf ("__riscv_hwprobe failed.\n");
+    fprintf (stderr, "__riscv_hwprobe failed.\n");
     return false;
   }
 
   if ((pair.value & RISCV_HWPROBE_IMA_V) == 0)
   {
-    printf ("RVV not supported.\n");
+    fprintf (stderr, "RVV not supported.\n");
     return false;
   }
 

@@ -21,14 +21,12 @@
 postclean-generated += libmvec.mk
 
 libmvec-float-funcs-bare = \
-	logf       \
+  logf \
 
-libmvec-float-funcs-with-data = \
-
-libmvec-double-funcs-bare = \
-
+libmvec-float-funcs-with-data =
+libmvec-double-funcs-bare =
 libmvec-double-funcs-with-data = \
-  log        \
+  log \
 
 libmvec-float-funcs = $(libmvec-float-funcs-bare) $(libmvec-float-funcs-with-data)
 libmvec-double-funcs = $(libmvec-double-funcs-bare) $(libmvec-double-funcs-with-data)
@@ -41,15 +39,15 @@ endif
 
 libmvec-abi-test-cflags = \
   $(libmvec-abi-test-arch-cflags) \
-  $(libm-test-fast-math-cflags)   \
-  -fno-inline -fopenmp -Wno-unknown-pragmas
+  -fno-builtin -fno-inline -fno-tree-vectorize
 
 # The base libmvec ABI tests.
 libmvec-abi-func-tests = \
   $(addprefix test-float-libmvec-,$(libmvec-float-funcs))  \
   $(addprefix test-double-libmvec-,$(libmvec-double-funcs)) \
 
-$(common-objpfx)libmvec.mk: $(common-objpfx)config.make
+$(common-objpfx)libmvec.mk: $(common-objpfx)config.make \
+  $(..)sysdeps/riscv/rvd/Makeconfig
 	(echo "ifeq (\$$(subdir)\$$(build-mathvec),mathyes)"; \
 	 echo; \
 	 for t in $(libmvec-abi-func-tests); do \
@@ -69,10 +67,10 @@ $(common-objpfx)libmvec.mk: $(common-objpfx)config.make
 
 # Define libmvec function for benchtests directory.
 libmvec-double-bench-funcs = \
-  log        \
+  log \
 
 libmvec-float-bench-funcs = \
-  logf        \
+  logf \
 
 bench-libmvec-double = \
   $(addprefix double-, $(libmvec-double-bench-funcs)) \

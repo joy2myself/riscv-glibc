@@ -6,6 +6,8 @@ libmvec-sysdep_routines = \
 	$(addprefix v_f_, $(libmvec-float-funcs)) \
 	$(addsuffix _data, $(addprefix v_f_, $(libmvec-float-funcs-with-data))) \
 
+libmvec-routines += $(libmvec-sysdep_routines)
+
 define riscv64-vector-cflags-template
 CFLAGS-$(1).c += -march=rv64gcv -Wno-maybe-uninitialized -Wno-undef
 endef
@@ -37,10 +39,23 @@ endif
 $(addprefix $(objpfx)bench-,$(bench-libmvec)): $(libmvec-benchtests)
 $(foreach b,$(bench-libmvec),$(eval LDLIBS-bench-$(b) += $(libmvec)))
 
-bench-libmvec-deps = $(..)benchtests/bench-libmvec-skeleton.c \
+bench-libmvec-gen-deps = $(..)sysdeps/riscv/rvd/scripts/bench_libmvec_rvv.py \
+		     $(..)sysdeps/riscv/rvd/v_math_variants.h \
+		     $(..)sysdeps/riscv/rvd/Versions \
+		     $(..)sysdeps/riscv/rvd/Makeconfig \
+		     $(..)sysdeps/riscv/rvd/Makefile \
+		     $(wildcard $(..)sysdeps/riscv/rvd/v_*_original.c) \
+		     $(wildcard $(..)benchtests/libmvec/*-inputs) \
+		     $(wildcard $(..)benchtests/*-inputs)
+
+bench-libmvec-deps = $(bench-libmvec-gen-deps) \
+		     $(..)benchtests/bench-libmvec-skeleton.c \
 		     $(..)sysdeps/riscv/rvd/bench-libmvec-arch.h \
-		     $(..)sysdeps/riscv/rvd/scripts/bench_libmvec_rvv.py \
 		     bench-timing.h Makefile
+
+# Keep generated sources so a second build can check their dependencies
+# instead of recreating an implicit-rule intermediate on every invocation.
+.SECONDARY: $(addprefix $(objpfx)bench-,$(addsuffix .c,$(bench-libmvec)))
 
 $(objpfx)bench-float-%.c: $(bench-libmvec-deps)
 	$(PYTHON) $(..)sysdeps/riscv/rvd/scripts/bench_libmvec_rvv.py $(basename $(@F)) > $@-tmp
@@ -51,11 +66,13 @@ $(objpfx)bench-double-%.c: $(bench-libmvec-deps)
 	mv -f $@-tmp $@
 
 define riscv64-bench-vector-cflags-template
-CFLAGS-bench-$(1).c += -march=rv64gcv -Wno-missing-prototypes -Wno-undef
+CFLAGS-bench-$(1).c += -march=rv64gcv -fno-builtin -fno-tree-vectorize \
+  -Wno-missing-prototypes -Wno-undef
 endef
 
 define riscv32-bench-vector-cflags-template
-CFLAGS-bench-$(1).c += -march=rv32gcv -Wno-missing-prototypes -Wno-undef
+CFLAGS-bench-$(1).c += -march=rv32gcv -fno-builtin -fno-tree-vectorize \
+  -Wno-missing-prototypes -Wno-undef
 endef
 
 ifeq ($(config-machine),riscv64)
@@ -68,6 +85,12 @@ endif
 
 ifneq ($(multi-arch),no)
 ifeq ($(subdir)$(build-mathvec),mathyes)
+
+tests-special += $(objpfx)tst-bench-libmvec-rvv.out
+$(objpfx)tst-bench-libmvec-rvv.out: $(bench-libmvec-gen-deps) \
+  $(..)sysdeps/riscv/rvd/scripts/tst-bench-libmvec-rvv.py
+	$(PYTHON) $(..)sysdeps/riscv/rvd/scripts/tst-bench-libmvec-rvv.py > $@ 2>&1; \
+	$(evaluate-test)
 
 ifneq ($(have-test-clang),yes)
 

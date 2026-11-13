@@ -55,6 +55,14 @@ main (int argc, char **argv)
 
   for (int v = 0; v < NUM_VARIANTS; v++)
     {
+#ifdef VARIANT_SUPPORTED
+      if (!VARIANT_SUPPORTED (v))
+	{
+	  fprintf (stderr, "SKIP %s: requested SIMD length is not supported\n",
+		   VARIANT (v));
+	  continue;
+	}
+#endif
       double d_total_time = 0;
       timing_t cur;
       for (k = 0; k < D_ITERS; k++)

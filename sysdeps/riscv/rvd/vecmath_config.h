@@ -15,6 +15,11 @@
    License along with the GNU C Library; if not, see
    <https://www.gnu.org/licenses/>.  */
 
+/* Include-once intrinsic adapters, FRM operations, compensated-arithmetic
+   primitives and indexed-data declarations.  Width/LMUL-dependent macro
+   bodies use the active importer instance when expanded; vector typedefs
+   and complete shared math components are supplied by v_math.h.  */
+
 #ifndef _VECMATH_CONFIG_H
 #define _VECMATH_CONFIG_H
 
@@ -98,7 +103,8 @@ __BEGIN_DECLS
   identity_mask = __riscv_vmsgtu (__riscv_vand ((vclass), (stencil), (vlen)), \
                                   0, (vlen))
 
-/* Define the table for table-driven implementations. */
+/* Define the table for table-driven implementations.  Scalar constants live
+   in v_math.h.  */
 #define V_LOG_TABLE_BITS 7
 extern const struct v_log_data
 {

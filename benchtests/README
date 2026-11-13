@@ -93,6 +93,34 @@ where BENCHSET may be a space-separated list of the following values:
     string-benchset
     wcsmbs-benchset
 
+RISC-V libmvec benchmarks:
+=========================
+
+The RVV generator builds one executable per routine.  Each executable measures
+the scalar provider first (where one exists), all clean vector variants, and
+all source-original variants (where supplied), in the same process.  The
+scalar provider is reported on stderr.  In particular the fast float routines
+compare with sinf/cosf/powf, and sincospi/sincospif compare with separate scalar
+sinpi/cospi calls.  These are comparison baselines, not same-named scalar
+implementations.  cdfnorm, cdfnorminv, erfinv, erfcinv and expint1 are
+vector-only; their scalar comparison is N/A.
+
+A vector variant is measured only if its requested SIMD length fits the
+machine's VLEN and LMUL.  Unsupported variants are reported as SKIP on stderr
+and are absent from the timing JSON.  Counts and means for measured variants
+use complete SIMD lengths, never a truncated VL.  The benchmark still measures
+each implementation for all iterations before proceeding to the next; it is
+not an iteration-by-iteration interleaved benchmark.
+
+Use the build-only target when cross-compiling.  To restrict it to libmvec,
+invoke make in the build directory as follows:
+
+  $ make bench-build BENCHSET=bench-math 'bench-math=$(bench-libmvec)'
+
+This selects the libmvec routine list instead of also building the scalar math
+bench programs.  Building is not execution or correctness validation.  Runtime
+use requires an RVV-capable target and a matching loader/library path.
+
 Adding a function to benchtests:
 ===============================
 

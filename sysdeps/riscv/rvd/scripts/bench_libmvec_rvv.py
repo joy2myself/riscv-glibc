@@ -25,24 +25,26 @@ from typing import Dict, Iterable, Iterator, List, Tuple, Union
 
 TEMPLATE = r"""
 #include <math.h>
+#include <stdbool.h>
 #include <riscv_vector.h>
 
 #pragma GCC diagnostic ignored "-Wmissing-prototypes"
 
-struct args_1
+struct {args_type}
 {{
-  {stype} arg0[{nelems}];
+{arg_fields}
 }};
 
 struct variant
 {{
   const char *name;
   size_t stride;
-  double (*call) (const struct args_1 *, size_t idx);
-  const struct args_1 *in;
+  double (*call) (const struct {args_type} *, size_t idx);
+  const struct {args_type} *in;
+  bool (*supported) (void);
 }};
 
-static const struct args_1 in0 = {{
+static const struct {args_type} in0 = {{
 {in_data}
 }};
 
@@ -58,11 +60,18 @@ static const struct variant variants[] = {{
 #define NUM_SAMPLES(i) ({nelems} / variants[i].stride)
 #define VARIANT(i) (variants[i].name)
 #define STRIDE (variants[v].stride)
+#define VARIANT_SUPPORTED(i) \
+  (variants[i].supported == NULL || variants[i].supported ())
 
 static double volatile ret;
 
 #define BENCH_FUNC(i, j) ({{ ret = variants[i].call (variants[i].in, (j) * variants[i].stride); }})
 #define FUNCNAME "{func}"
+
+/* The JSON timing schema has no baseline-description field.  Report the
+   scalar provider on stderr, without changing timing units or JSON keys.  */
+#define BENCH_INIT() \
+  fprintf (stderr, "{func}: scalar baseline = {scalar_label}\n")
 
 #include <bench-libmvec-skeleton.c>
 """
@@ -72,7 +81,7 @@ def _parse_variants_macro(lines: List[str], macro: str) -> List[Tuple[int, int]]
     variants: List[Tuple[int, int]] = []
     in_macro = False
     for line in lines:
-        if line.startswith(f"#define {macro}"):
+        if re.match(rf"^\s*#\s*define\s+{macro}\b", line):
             in_macro = True
         if not in_macro:
             continue
@@ -117,9 +126,25 @@ PRECISION_TABLE = {
 
 Variant = Dict[str, Union[str, int]]
 
+FUNC_CONFIGS: Dict[str, Dict[str, object]] = {
+}
+
+
+def _func_config(func: str) -> Dict[str, object]:
+    config: Dict[str, object] = {
+        "abi": "ret1",
+        "input_alias": func,
+        "scalar_impl": "direct",
+    }
+    config.update(FUNC_CONFIGS.get(func, {}))
+    return config
+
 
 def _make_vector_variants(
-    func: str, elem_width: int, variants: Iterable[Tuple[int, int]]
+    func: str,
+    elem_width: int,
+    variants: Iterable[Tuple[int, int]],
+    config: Dict[str, object],
 ) -> Iterator[Variant]:
     """Yield vector variant metadata for the given function."""
     vtype_prefix = f"vfloat{elem_width}"
@@ -128,7 +153,12 @@ def _make_vector_variants(
         m_suffix = f"m{lmul}"
         vtype = f"{vtype_prefix}{m_suffix}_t"
         setvl_suffix = f"{setvl_prefix}{m_suffix}"
-        asm_sym = f"_ZGVr{lmul}N{simdlen}v_{func}"
+        abi = str(config["abi"])
+        if abi == "arg2":
+            abi_suffix = "vv"
+        else:
+            abi_suffix = "v"
+        asm_sym = f"_ZGVr{lmul}N{simdlen}{abi_suffix}_{func}"
         yield {
             "name": asm_sym,
             "vtype": vtype,
@@ -136,6 +166,8 @@ def _make_vector_variants(
             "simdlen": simdlen,
             "asm_sym": asm_sym,
             "kind": "vector",
+            "abi": abi,
+            "lmul": lmul,
         }
 
 
@@ -155,31 +187,54 @@ def _parse_bench_name(name: str) -> Tuple[str, str]:
     return prec, func
 
 
-def _load_input_data(func: str) -> Tuple[str, int]:
-    """Load inputs for FUNC, returning the initializer and element count."""
-    input_filename = f"{func}-inputs"
-    with open(
-        f"../benchtests/libmvec/{input_filename}",
-        encoding="utf-8",
-    ) as f:
+def _load_input_data(
+    func: str, config: Dict[str, object]
+) -> Tuple[str, int, int]:
+    """Load inputs for FUNC, returning initializer, count, and arity."""
+    input_filename = f"{config['input_alias']}-inputs"
+    source_root = Path(__file__).resolve().parents[4]
+    input_paths = (
+        source_root / "benchtests" / "libmvec" / input_filename,
+        source_root / "benchtests" / input_filename,
+    )
+    input_path = next((path for path in input_paths if path.is_file()), None)
+    if input_path is None:
+        raise SystemExit(f"cannot find benchmark input file for {func}")
+    with input_path.open(encoding="utf-8") as f:
         input_file = f.readlines()
 
-    arity_line = [l for l in input_file if l.startswith("## args: ")]
-    if not arity_line:
+    arity_line = next(
+        (l for l in input_file if l.startswith("## args: ")), None
+    )
+    if arity_line is None:
         raise SystemExit("missing arity line in input file")
+    arity = len(arity_line[len("## args: "):].strip().split(":"))
+    if arity not in (1, 2):
+        raise SystemExit(f"unsupported input arity: {arity}")
+    if config["abi"] == "ret2" and arity != 1:
+        raise SystemExit("two-output benchmark requires one input")
+    if config["abi"] != "ret2":
+        config["abi"] = "arg2" if arity == 2 else "ret1"
 
-    in_vals = (l.strip() for l in input_file if l and not l.startswith("#"))
-    in_vals = (l.split(", ") for l in in_vals)
-    in_vals = list(zip(*in_vals))
+    rows = [
+        [value.strip() for value in line.strip().split(",")]
+        for line in input_file
+        if line.strip() and not line.startswith("#")
+    ]
+    if not rows or any(len(row) != arity for row in rows):
+        raise SystemExit("input row count does not match declared arity")
+    in_vals = list(zip(*rows))
     in_data = ",\n".join(
         "{" + (", ".join(val for val in col) + "}") for col in in_vals
     )
-    return in_data, len(in_vals[0])
+    return in_data, len(rows), arity
 
 
 def _vector_variant_snippets(
     idx: int,
     variant: Variant,
+    arity: int,
+    args_type: str,
 ) -> Tuple[str, str, str]:
     """Build prototype, caller, and table entry for a vector variant."""
     vtype = variant["vtype"]
@@ -187,6 +242,7 @@ def _vector_variant_snippets(
     simdlen = variant["simdlen"]
     asm_sym = variant["asm_sym"]
     name_sym = variant["name"]
+    abi = str(variant["abi"])
 
     if "float64" in vtype:
         elem_width = "64"
@@ -199,23 +255,41 @@ def _vector_variant_snippets(
 
     m_suffix = vtype.replace(f"vfloat{elem_width}", "").replace("_t", "")
 
+    call_args = ", ".join([vtype] * arity)
     proto = (
-        f"extern {vtype} {name_sym}({vtype}) __asm__(\"{asm_sym}\");"
+        f"extern {vtype} {name_sym}({call_args}) "
+        f"__asm__(\"{asm_sym}\");"
     )
+    vector_args = [
+        f"  {vtype} arg{i} = "
+        f"__riscv_vle{elem_width}_v_{elem_type}{m_suffix} "
+        f"(&in->arg{i}[idx], vl);"
+        for i in range(arity)
+    ]
+    call_expr = f"{name_sym} (" + ", ".join(
+        f"arg{i}" for i in range(arity)
+    ) + ")"
     caller = (
         f"static double\n"
-        f"call_{idx} (const struct args_1 *in, size_t idx)\n"
+        f"call_{idx} (const struct {args_type} *in, size_t idx)\n"
         f"{{\n"
         f"  size_t vl = __riscv_vsetvl_{setvl_suffix} ({simdlen});\n"
-        f"  {vtype} x = "
-        f"__riscv_vle{elem_width}_v_{elem_type}{m_suffix} "
-        f"(&in->arg0[idx], vl);\n"
-        f"  {vtype} r = {name_sym} (x);\n"
+        f"{chr(10).join(vector_args)}\n"
+        f"  {vtype} r = {call_expr};\n"
         f"  return __riscv_vfmv_f_s_{elem_type}{m_suffix}_{elem_type} "
         f"(r);\n"
         f"}}\n"
     )
-    entry = f'  {{"{asm_sym}", {simdlen}, call_{idx}, &in0}}'
+    caller += (
+        f"static bool\n"
+        f"supported_{idx} (void)\n"
+        f"{{\n"
+        f"  return __riscv_vsetvl_{setvl_suffix} ({simdlen}) == {simdlen};\n"
+        f"}}\n"
+    )
+    entry = (
+        f'  {{"{asm_sym}", {simdlen}, call_{idx}, &in0, supported_{idx}}}'
+    )
     return proto, caller, entry
 
 
@@ -223,37 +297,63 @@ def _build_variants(
     func: str,
     elem_width: int,
     variants: Iterable[Tuple[int, int]],
+    config: Dict[str, object],
+    arity: int,
+    args_type: str,
 ) -> Tuple[List[str], List[str], List[str]]:
     """Build prototypes, callers, and table entries for all variants."""
     protos: List[str] = []
     callers: List[str] = []
     variant_entries: List[str] = []
 
-    variants_list = list(_make_vector_variants(func, elem_width, variants))
-    variants_list.append(
-        {
-            "name": "scalar",
-            "asm_sym": func,
-            "simdlen": 1,
-            "kind": "scalar",
-        }
+    variants_list: List[Variant] = []
+    if config["scalar_impl"] is not None:
+        variants_list.append(
+            {
+                "name": "scalar",
+                "asm_sym": "scalar",
+                "simdlen": 1,
+                "kind": "scalar",
+            }
+        )
+    variants_list.extend(
+        _make_vector_variants(func, elem_width, variants, config)
     )
+    prefix = "v_d_" if elem_width == 64 else "v_f_"
+    original = Path(__file__).resolve().parent.parent / (
+        prefix + func + "_original.c"
+    )
+
+    # A wrong ABI name must fail at generation, not silently survive until
+    # a link or a performance run.  Versions is the library's export contract.
+    versions = original.parent / "Versions"
+    exports = set(re.findall(r"\b(_ZGVr\w+)\s*;", versions.read_text()))
+    for variant in variants_list:
+        if variant["kind"] == "vector" and variant["asm_sym"] not in exports:
+            raise SystemExit(f"benchmark symbol is not exported: {variant['asm_sym']}")
 
     for idx, variant in enumerate(variants_list):
         if variant["kind"] == "scalar":
-            callers.append(
+            scalar_impl = str(config["scalar_impl"])
+            scalar_func = func if scalar_impl == "direct" else scalar_impl
+            caller = (
                 f"static double\n"
-                f"call_{idx} (const struct args_1 *in, size_t idx)\n"
+                f"call_{idx} (const struct {args_type} *in, size_t idx)\n"
                 f"{{\n"
-                f"  return {func} (in->arg0[idx]);\n"
+                f"  return {scalar_func} (" + ", ".join(
+                    f"in->arg{i}[idx]" for i in range(arity)
+                ) + ");\n"
                 f"}}\n"
             )
+            callers.append(caller)
             variant_entries.append(
-                f'  {{"{variant["asm_sym"]}", 1, call_{idx}, &in0}}'
+                f'  {{"{variant["asm_sym"]}", 1, call_{idx}, &in0, NULL}}'
             )
             continue
 
-        proto, caller, entry = _vector_variant_snippets(idx, variant)
+        proto, caller, entry = _vector_variant_snippets(
+            idx, variant, arity, args_type
+        )
         protos.append(proto)
         callers.append(caller)
         variant_entries.append(entry)
@@ -269,22 +369,39 @@ def main(name: str):
 
     stype = config["stype"]
     elem_width = config["elem_width"]
-    in_data, nelems = _load_input_data(func)
+    func_config = _func_config(func)
+    in_data, nelems, arity = _load_input_data(func, func_config)
+    args_type = f"args_{arity}"
+    arg_fields = "\n".join(
+        f"  {stype} arg{i}[{nelems}];" for i in range(arity)
+    )
     protos, callers, variant_entries = _build_variants(
         func,
         elem_width,
         config["variants"],
+        func_config,
+        arity,
+        args_type,
     )
 
     print(
         TEMPLATE.format(
             stype=stype,
             nelems=nelems,
+            args_type=args_type,
+            arg_fields=arg_fields,
             in_data=in_data,
             protos="\n".join(protos),
             callers="\n".join(callers),
             variant_table=",\n".join(variant_entries),
             func=func,
+            scalar_label=(
+                "N/A (vector-only)" if func_config["scalar_impl"] is None
+                else func if func_config["scalar_impl"] == "direct"
+                else "sinpi + cospi" if func_config["scalar_impl"] == "sincospi"
+                else "sinpif + cospif" if func_config["scalar_impl"] == "sincospif"
+                else str(func_config["scalar_impl"])
+            ),
         )
     )
 

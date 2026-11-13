@@ -1,6 +1,38 @@
 README for libm-test math test suite
 ====================================
 
+RISC-V libmvec ABI smoke tests
+=============================
+
+The test-float-libmvec-* and test-double-libmvec-* programs call the actual
+library exports for every registered LMUL/SIMDLEN shape, including source
+originals where supplied.  Shapes whose complete SIMD length is unavailable
+are reported as SKIP; no calls are made with a truncated VL.  The tests
+return UNSUPPORTED if RVV is unavailable or no registered shape fits.
+
+Each shape exercises eight distinct finite input samples, checks all active
+lanes against checked-in MPFR references, and checks both results for the
+two-output ABI.  Two-input fixtures use different first and second operands.
+The scalar store buffers have guards around their active lanes; these do not
+constitute a memory-bounds test of the vector pointer-output implementation.
+The tolerances are absolute/relative ABI smoke bounds, not ULP contracts.
+These tests do not cover exceptional values, fenv, non-default rounding modes,
+or the complete numerical domains and do not replace the accuracy suite.
+
+The fixtures need no MPFR installation to compile or execute.  The optional
+host tool sysdeps/riscv/rvd/scripts/gen-libmvec-abi-samples.py recomputes them
+with 256-bit MPFR through ctypes and prints an apply_patch patch to stdout.
+Generation requires the host libmpfr shared library, not MPFR/GMP headers.
+
+When cross-compiling, build an explicit test binary target to avoid running
+it.  Use the source math directory and an absolute object directory:
+
+  $ make -C /path/to/glibc/math objdir=/path/to/build \
+      /path/to/build/math/test-float-libmvec-logf
+
+Building/linking alone is not a runtime ABI or numerical PASS.
+
+
 The libm-test math test suite tests a number of function points of
 math functions in the GNU C library.  The following sections contain a
 brief overview.  Please note that the test drivers and the Python

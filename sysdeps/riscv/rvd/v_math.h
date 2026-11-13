@@ -16,8 +16,21 @@
    License along with the GNU C Library; if not, see
    <https://www.gnu.org/licenses/>.  */
 
+/* The importer re-includes the width/LMUL-dependent part of this header for
+   each vector instance.  Shared scalar definitions are guarded once below.
+   vecmath_config.h supplies intrinsic/FRM adapters and indexed-data layouts;
+   this header supplies vector types, shared constants and math components.
+   Entry translation units declare their component dependencies before the
+   importer, including dependencies of any private fallback skeleton.  */
+
 #ifndef _V_MATH_H
 #define _V_MATH_H
+
+#define RVV_SLEEF_LOG_U1_LN2_HI_F 0.69314718246459960938f
+#define RVV_SLEEF_LOG_U1_LN2_LO_F -1.904654323148236017e-09f
+#define RVV_SLEEF_LOG_U1_POLY0_F 0.3027294874e+0f
+#define RVV_SLEEF_LOG_U1_POLY1_F 0.3996108174e+0f
+#define RVV_SLEEF_LOG_U1_POLY2_F 0.6666694880e+0f
 
 #include <riscv_vector.h>
 #include <math_private.h>
@@ -25,15 +38,7 @@
 
 #include <v_math_names.h>
 
-#ifndef _GNU_SOURCE
-#define _GNU_SOURCE
-#define _NEED_UNDEF_GNU_SOURCE_V_MATH
-#endif
-
 #include <math.h>
-#ifndef NAN
-_Static_assert (0, "NaN not available on this architecture");
-#endif
 
 #define __PASTE2_BASE(A, B) A##B
 #define __PASTE2(A, B) __PASTE2_BASE (A, B)
@@ -47,27 +52,6 @@ static const uint64_t class_posZero = 0x10;
 static const uint64_t class_posDenorm = 0x20;
 static const uint64_t class_negative = 0x7;
 
-#define RVV_LN2_HI_D 0x1.62e42fefa39efp-1
-#define RVV_LN2_LO_D 0x1.abc9e3b39803fp-56
-
-#define RVV_SLEEF_LOG_U1_LN2_HI_F 0.69314718246459960938f
-#define RVV_SLEEF_LOG_U1_LN2_LO_F -1.904654323148236017e-09f
-#define RVV_SLEEF_LOG_U1_POLY0_F 0.3027294874e+0f
-#define RVV_SLEEF_LOG_U1_POLY1_F 0.3996108174e+0f
-#define RVV_SLEEF_LOG_U1_POLY2_F 0.6666694880e+0f
-
-#ifdef _NEED_UNDEF_GNU_SOURCE_V_MATH
-#undef _GNU_SOURCE
-#undef _NEED_UNDEF_GNU_SOURCE_V_MATH
-#endif
-
-#endif
-
-#ifndef LMUL
-# error "Must assign an LMUL before including v_math.h"
-#endif
-#ifndef BIT_WIDTH
-# error "Must assign BIT_WIDTH before including v_math.h"
 #endif
 
 /* Undefine previous LMUL-dependent macros to allow redefinition */
@@ -75,11 +59,8 @@ static const uint64_t class_negative = 0x7;
 #undef MAKE_TYPE
 #undef MAKE_FUNC
 #undef MAKE_VBOOL
-#undef VSET
 #undef MAKE_REINTERPRET
-#undef FLOAT
 #undef VFLOAT
-#undef INT
 #undef VINT
 #undef UINT
 #undef VUINT
@@ -88,7 +69,6 @@ static const uint64_t class_negative = 0x7;
 #undef F_AS_U
 #undef I_AS_F
 #undef U_AS_F
-#undef I_AS_U
 #undef U_AS_I
 #undef VMVI_VX
 #undef VFMV_VF
@@ -107,7 +87,6 @@ static const uint64_t class_negative = 0x7;
 typedef double scalar_t;
 static const scalar_t fp_sNaN = __builtin_nans ("");
 static const scalar_t fp_negZero = -0.;
-static const scalar_t fp_posZero = 0.0;
 static const scalar_t fp_posOne = 0x1.0p0;
 # endif
 #elif (BIT_WIDTH == 32)
@@ -118,7 +97,6 @@ static const scalar_t fp_posOne = 0x1.0p0;
 typedef float scalar_t;
 static const scalar_t fp_sNaN = __builtin_nansf ("");
 static const scalar_t fp_negZero = -0.f;
-static const scalar_t fp_posZero = 0.0f;
 static const scalar_t fp_posOne = 0x1.0p0f;
 # endif
 #else
@@ -153,15 +131,10 @@ static const scalar_t fp_posOne = 0x1.0p0f;
 #else
 # error "requested BIT_WIDTH unsupported"
 #endif
-
-#define VSET __PASTE2 (__riscv_vsetvl_e, __PASTE3 (BIT_WIDTH, m, LMUL))
 #define MAKE_REINTERPRET(A, B)                                                \
   __PASTE5 (__riscv_vreinterpret_v_, A, __PASTE4 (BIT_WIDTH, m, LMUL, _), B,  \
             __PASTE3 (BIT_WIDTH, m, LMUL))
-
-#define FLOAT MAKE_TYPE (float)
 #define VFLOAT MAKE_VTYPE (vfloat)
-#define INT MAKE_TYPE (int)
 #define VINT MAKE_VTYPE (vint)
 #define UINT MAKE_TYPE (uint)
 #define VUINT MAKE_VTYPE (vuint)
@@ -171,8 +144,14 @@ static const scalar_t fp_posOne = 0x1.0p0f;
 #define F_AS_U MAKE_REINTERPRET (f, u)
 #define I_AS_F MAKE_REINTERPRET (i, f)
 #define U_AS_F MAKE_REINTERPRET (u, f)
-#define I_AS_U MAKE_REINTERPRET (i, u)
 #define U_AS_I MAKE_REINTERPRET (u, i)
 
 #define VMVI_VX MAKE_FUNC (__riscv_vmv_v_x_i)
 #define VFMV_VF MAKE_FUNC (__riscv_vfmv_v_f_f)
+
+#ifndef RVV_LIBMVEC_TRIG_DOUBLE_HELPERS
+#define RVV_LIBMVEC_TRIG_DOUBLE_HELPERS
+#define RVV_LN2_HI_D 0x1.62e42fefa39efp-1
+#define RVV_LN2_LO_D 0x1.abc9e3b39803fp-56
+
+#endif /* RVV_LIBMVEC_TRIG_DOUBLE_HELPERS */
