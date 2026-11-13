@@ -641,6 +641,7 @@ static const scalar_t fp_posInf = __builtin_inff ();
    Keep their common coefficients separate from routine EH boundaries.  */
 #define RVV_LIBMVEC_TRIGPI_TINY_EXPONENT 99u
 #define RVV_TRIGPI_RANGE_MAX4_F 8.0e6f
+#define RVV_TRIGPI_RANGE_MAX_F 1.0e+7f
 #define RVV_TRIGPI_POLY_COS0_F 0.3093842054e-6f
 #define RVV_TRIGPI_POLY_SIN0_F -0.2430611801e-7f
 #define RVV_TRIGPI_POLY_COS1_F -0.3657307388e-4f

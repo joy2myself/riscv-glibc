@@ -150,6 +150,11 @@ FUNC_CONFIGS: Dict[str, Dict[str, object]] = {
         "input_alias": "sinpi",
         "scalar_impl": "sincospi",
     },
+    "sincospif": {
+        "abi": "ret2",
+        "input_alias": "sinpif",
+        "scalar_impl": "sincospif",
+    },
 }
 
 
