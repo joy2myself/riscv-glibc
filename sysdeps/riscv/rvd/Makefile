@@ -54,6 +54,7 @@ libmvec-source-original-routines = \
   v_d_sqrt_original \
   v_f_sqrtf_original \
   v_f_tanf_original \
+  v_f_tanpif_original \
 
 libmvec-sysdep_routines += $(libmvec-source-original-routines)
 libmvec-routines += $(libmvec-sysdep_routines)
