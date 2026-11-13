@@ -22,6 +22,7 @@ postclean-generated += libmvec.mk
 
 libmvec-float-funcs-bare = \
   logf \
+  sincosf \
   acosf \
   asinf \
   asinhf \
@@ -219,6 +220,7 @@ libmvec-float-bench-funcs = \
   logp1f \
   log1pf \
   powf \
+  sincosf \
 
 bench-libmvec-double = \
   $(addprefix double-, $(libmvec-double-bench-funcs)) \

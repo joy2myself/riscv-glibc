@@ -104,6 +104,7 @@ static const uint64_t class_finite_pos = 0x60;
 #define RVV_PIBY4_LO_F -0x1.777a5cp-26f
 #define RVV_TRIG_RANGE_MAX2 125.0f
 #define RVV_TRIG_U35_RANGE_MAX_F 39000.0f
+#define RVV_TRIG_TWO_OVER_PI 0x1.45f306p-1f
 #define RVV_TRIG_REMPI_TWO23 8388608.0f
 #define RVV_TRIG_REMPI_FOUR 4.0f
 #define RVV_TRIG_REMPI_NEG_QUARTER -0.25f
