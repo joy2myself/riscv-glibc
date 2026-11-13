@@ -135,6 +135,9 @@ FUNC_CONFIGS: Dict[str, Dict[str, object]] = {
     "fastcosf": {"input_alias": "cosf", "scalar_impl": "cosf"},
     "fastsinf": {"input_alias": "sinf", "scalar_impl": "sinf"},
     "fastpowf": {"input_alias": "powf", "scalar_impl": "powf"},
+    "sqrtf": {
+        "input_alias": "rsqrtf",
+    },
     "sincos": {
         "abi": "ret2",
         "input_alias": "sin",
