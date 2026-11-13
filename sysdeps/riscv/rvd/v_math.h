@@ -360,6 +360,7 @@ static const scalar_t fp_posInf = __builtin_inff ();
 #define RVV_COSPI_POLY_LEFT_INNER_B 0x1.111111110f730p-7
 #define RVV_FLT_MIN_F 0x1.0p-126f
 #define RVV_FLT_MAX_F 0x1.fffffep+127f
+#define RVV_FLT_EXACT_INT_LIMIT_F 0x1.0p24f
 #define RVV_SQRT_FLT_MAX_F 1.8446743e19f
 /* Exact power-of-two normalization preserves the matching exponent bias.  */
 #define RVV_F32_NORMALIZE_SCALE_F 0x1.0p64f
