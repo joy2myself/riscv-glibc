@@ -43,6 +43,7 @@ libmvec-double-funcs-bare = \
   atan \
   atanh \
   atan2 \
+  atanpi \
 
 libmvec-double-funcs-with-data = \
   log \
@@ -100,6 +101,7 @@ libmvec-double-bench-funcs = \
   atan \
   atanh \
   atan2 \
+  atanpi \
 
 libmvec-float-bench-funcs = \
   logf \
