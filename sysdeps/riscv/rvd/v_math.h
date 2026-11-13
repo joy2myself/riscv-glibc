@@ -109,6 +109,10 @@ static const uint64_t class_finite_pos = 0x60;
 #define RVV_TRIG_REMPI_NEG_QUARTER -0.25f
 #define RVV_TRIG_REMPI_NEG_FOUR -4.0f
 #define RVV_TRIG_REMPI_SMALL 0.7f
+
+#define RVV_TRIG_NEG_PI_A2_F -3.1414794921875f
+#define RVV_TRIG_NEG_PI_B2_F -0.00011315941810607910156f
+#define RVV_TRIG_NEG_PI_C2_F -1.9841872589410058936e-09f
 /* Four-part split used by the u35 fallbacks outside the small interval.  */
 #define RVV_TRIG_NEG_PI_A_F -3.140625f
 #define RVV_TRIG_NEG_PI_B_F -0.0009670257568359375f
@@ -1983,6 +1987,77 @@ RVV_LIBMVEC_IMPL_NAME (inverse_update_p_lo, LMUL)
 }
 
 #  undef RVV_INVERSE_HELPERS_THIS_LMUL
+# endif
+#endif
+
+/* Quarter-period reduction shared by clean sinf, fastsinf and tanf.  */
+
+#if (BIT_WIDTH == 32) \
+  && defined (RVV_NEED_CLEAN_F32_TRIG_REDUCTION)
+# if (LMUL == 1)
+#  ifndef RVV_LIBMVEC_TRIG_HELPERS_M1
+#   define RVV_LIBMVEC_TRIG_HELPERS_M1
+#   define RVV_LIBMVEC_TRIG_HELPERS_THIS_LMUL
+#  endif
+# elif (LMUL == 2)
+#  ifndef RVV_LIBMVEC_TRIG_HELPERS_M2
+#   define RVV_LIBMVEC_TRIG_HELPERS_M2
+#   define RVV_LIBMVEC_TRIG_HELPERS_THIS_LMUL
+#  endif
+# elif (LMUL == 4)
+#  ifndef RVV_LIBMVEC_TRIG_HELPERS_M4
+#   define RVV_LIBMVEC_TRIG_HELPERS_M4
+#   define RVV_LIBMVEC_TRIG_HELPERS_THIS_LMUL
+#  endif
+# elif (LMUL == 8)
+#  ifndef RVV_LIBMVEC_TRIG_HELPERS_M8
+#   define RVV_LIBMVEC_TRIG_HELPERS_M8
+#   define RVV_LIBMVEC_TRIG_HELPERS_THIS_LMUL
+#  endif
+# endif
+# ifdef RVV_LIBMVEC_TRIG_HELPERS_THIS_LMUL
+static inline VFLOAT
+RVV_LIBMVEC_IMPL_NAME (sinf_or_sign, LMUL)
+  (VFLOAT x, VFLOAT y, size_t vlen)
+{
+  VUINT sign = __riscv_vand (F_AS_U_F (y), 0x80000000u, vlen);
+  return U_AS_F_F (__riscv_vor (F_AS_U_F (x), sign, vlen));
+}
+
+static inline VFLOAT
+RVV_LIBMVEC_IMPL_NAME (sinf_reduce_quarter, LMUL)
+  (VFLOAT x, VINT *q_out, size_t vlen)
+{
+  VFLOAT c = __riscv_vfsgnjx
+    (VFMV_VF_F (RVV_TRIG_REMPI_TWO23, vlen), x, vlen);
+  VFLOAT x4 = VFMUL_VF (x, RVV_TRIG_REMPI_FOUR, vlen);
+  VFLOAT abs_x4 = __riscv_vfabs (x4, vlen);
+  VFLOAT abs_x = __riscv_vfabs (x, vlen);
+  VBOOL x4_large = __riscv_vmfgt
+    (abs_x4, RVV_TRIG_REMPI_TWO23, vlen);
+  VBOOL x_large = __riscv_vmfgt
+    (abs_x, RVV_TRIG_REMPI_TWO23, vlen);
+
+  VFLOAT rint4x = VFMADD_VV
+    (VFMV_VF_F (RVV_TRIG_REMPI_FOUR, vlen), x, c, vlen);
+  rint4x = VFSUB_VV (rint4x, c, vlen);
+  rint4x = RVV_LIBMVEC_IMPL_NAME (sinf_or_sign, LMUL) (rint4x, x, vlen);
+  rint4x = VMERGE_VVM_F (rint4x, x4, x4_large, vlen);
+
+  VFLOAT rintx = VFADD_VV (x, c, vlen);
+  rintx = VFSUB_VV (rintx, c, vlen);
+  rintx = RVV_LIBMVEC_IMPL_NAME (sinf_or_sign, LMUL) (rintx, x, vlen);
+  rintx = VMERGE_VVM_F (rintx, x, x_large, vlen);
+
+  VFLOAT rem = VFMADD_VV
+    (VFMV_VF_F (RVV_TRIG_REMPI_NEG_QUARTER, vlen), rint4x, x,
+     vlen);
+  *q_out = __riscv_vfcvt_rtz_x
+    (VFMADD_VV (VFMV_VF_F (RVV_TRIG_REMPI_NEG_FOUR, vlen), rintx,
+                rint4x, vlen), vlen);
+  return rem;
+}
+#  undef RVV_LIBMVEC_TRIG_HELPERS_THIS_LMUL
 # endif
 #endif
 
