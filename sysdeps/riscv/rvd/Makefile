@@ -25,6 +25,7 @@ libmvec-source-original-routines = \
   v_f_exp2f_original \
   v_f_cbrtf_original \
   v_f_cosf_original \
+  v_f_coshf_original \
 
 libmvec-sysdep_routines += $(libmvec-source-original-routines)
 libmvec-routines += $(libmvec-sysdep_routines)

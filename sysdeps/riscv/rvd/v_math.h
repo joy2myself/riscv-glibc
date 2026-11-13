@@ -56,8 +56,25 @@ static const uint64_t class_negative = 0x7;
 static const uint64_t class_finite_neg = 0x6;
 static const uint64_t class_finite_pos = 0x60;
 
+/* Compile-time constants shared by the source-shaped single-precision
+   expm1-family graphs.  These values are scalar constants, rather than
+   indexed data, so keep them in the math header instead of a data TU.  */
+#define RVV_LN2_INV_F 0x1.715476p+0f
+#define RVV_LN2_SPLIT_HI_F 0x1.62e400p-1f
+#define RVV_LN2_SPLIT_LO_F 0x1.7f7d1cp-20f
+#define RVV_EXPM1F_POLY0 0.1980960224e-3f
+#define RVV_EXPM1F_POLY1 0.1394256484e-2f
+#define RVV_EXPM1F_POLY2 0.8333456703e-2f
+#define RVV_EXPM1F_POLY3 0.4166637361e-1f
+#define RVV_EXPM1F_TAYLOR_C \
+  0.166666659414234244790680580464e+0f
+
 #define RVV_HALF_F 0.5f
 #define RVV_TWO_F 2.0f
+
+#define RVV_LIBMVEC_HYPERBOLIC_LARGE_INPUT 88.0f
+#define RVV_LIBMVEC_HYPERBOLIC_OVERFLOW 89.415985f
+#define RVV_HYPERBOLIC_SATURATION_LIMIT_F 89.0f
 
 #define RVV_EXP2_MAX_INPUT_F 128.0f
 
@@ -305,6 +322,8 @@ static const scalar_t fp_posInf = __builtin_inff ();
 #define RVV_COSH_P_ODD1_D 0x1.6c16c17a09506p-10
 #define RVV_COSH_P_ODD2_D 0x1.a019b37a2b3dfp-16
 #define RVV_COSH_P_ODD3_D 0x1.289788d8bdadfp-22
+
+#define RVV_EXPF_MIN_INPUT_F -104.0f
 
 #define RVV_LN2_HI_F 0.69314718246459960938f
 #define RVV_LN2_LO_F -1.904654323148236017e-09f
@@ -717,6 +736,21 @@ static const scalar_t fp_posInf = __builtin_inff ();
     }                                                                         \
   while (0)
 
+/* Source dfrec_vf2_vf2 in the FMA branch: reciprocal correction retains the
+   source's nested negative-product sequence.  */
+#define RVV_DFREC_VF2_VF2(x_hi, x_lo, r_hi, r_lo, vlen)                       \
+  do                                                                          \
+    {                                                                         \
+      VFLOAT _x_hi = (x_hi);                                                  \
+      VFLOAT _x_lo = (x_lo);                                                  \
+      VFLOAT _t = VFDIV_VV (VFMV_VF (1.0f, (vlen)), _x_hi, (vlen));           \
+      VFLOAT _u = VFNMSUB_VV (_x_hi, _t, VFMV_VF (1.0f, (vlen)), (vlen));     \
+      _u = VFNMSAC_VV (_u, _x_lo, _t, (vlen));                                \
+      (r_hi) = _t;                                                            \
+      (r_lo) = VFMUL_VV (_t, _u, (vlen));                                     \
+    }                                                                         \
+  while (0)
+
 #define RVV_DFDIV_VF2_VF2(n_hi, n_lo, d_hi, d_lo, r_hi, r_lo,                 \
                           vlen)                                               \
   do                                                                          \
@@ -991,6 +1025,87 @@ RVV_LIBMVEC_IMPL_NAME (sleef_f32_log_pair, LMUL)
 # endif
 #endif
 
+#if (BIT_WIDTH == 32) && (RVV_F32_LOAD_EXP)
+# if (LMUL == 1)
+#  ifndef RVV_F32_EXP_HELPERS_M1
+#   define RVV_F32_EXP_HELPERS_M1
+#   define RVV_F32_EXP_HELPERS_THIS_LMUL
+#  endif
+# elif (LMUL == 2)
+#  ifndef RVV_F32_EXP_HELPERS_M2
+#   define RVV_F32_EXP_HELPERS_M2
+#   define RVV_F32_EXP_HELPERS_THIS_LMUL
+#  endif
+# elif (LMUL == 4)
+#  ifndef RVV_F32_EXP_HELPERS_M4
+#   define RVV_F32_EXP_HELPERS_M4
+#   define RVV_F32_EXP_HELPERS_THIS_LMUL
+#  endif
+# elif (LMUL == 8)
+#  ifndef RVV_F32_EXP_HELPERS_M8
+#   define RVV_F32_EXP_HELPERS_M8
+#   define RVV_F32_EXP_HELPERS_THIS_LMUL
+#  endif
+# endif
+# ifdef RVV_F32_EXP_HELPERS_THIS_LMUL
+static inline void
+RVV_LIBMVEC_IMPL_NAME (sleef_f32_exp_pair, LMUL)
+  (VFLOAT d_hi, VFLOAT d_lo, VFLOAT *r_hi, VFLOAT *r_lo, size_t vlen)
+{
+  VFLOAT d = VFADD_VV (d_hi, d_lo, vlen);
+  VFLOAT u = VFMUL_VF (d, RVV_LN2_INV_F, vlen);
+  VINT q = RVV_VFCVT_X_F_RNE (u, vlen);
+  VFLOAT q_f = __riscv_vfcvt_f (q, vlen);
+
+  VFLOAT s_hi, s_lo;
+  VFLOAT q_l2u = VFMUL_VF (q_f, -RVV_LN2_SPLIT_HI_F, vlen);
+  RVV_DFADD2_VF2_VF (d_hi, d_lo, q_l2u,
+                     s_hi, s_lo, vlen);
+  VFLOAT q_l2l = VFMUL_VF (q_f, -RVV_LN2_SPLIT_LO_F, vlen);
+  RVV_DFADD2_VF2_VF (s_hi, s_lo, q_l2l,
+                     s_hi, s_lo, vlen);
+
+  u = VFMV_VF (RVV_EXPM1F_POLY0, vlen);
+  u = VFMADD_VV (u, s_hi, VFMV_VF (RVV_EXPM1F_POLY1, vlen), vlen);
+  u = VFMADD_VV (u, s_hi, VFMV_VF (RVV_EXPM1F_POLY2, vlen), vlen);
+  u = VFMADD_VV (u, s_hi, VFMV_VF (RVV_EXPM1F_POLY3, vlen), vlen);
+
+  VFLOAT t_hi, t_lo;
+  RVV_DFMUL_VF2_VF (s_hi, s_lo, u, t_hi, t_lo, vlen);
+  RVV_DFADD2_VF2_VF_S
+    (t_hi, t_lo, RVV_EXPM1F_TAYLOR_C, t_hi, t_lo, vlen);
+
+  VFLOAT tmp_hi, tmp_lo;
+  RVV_DFMUL_VF2_VF2
+    (s_hi, s_lo, t_hi, t_lo, tmp_hi, tmp_lo, vlen);
+  RVV_DFADD2_VF2_VF_S
+    (tmp_hi, tmp_lo, RVV_HALF_F, t_hi, t_lo, vlen);
+
+  VFLOAT s2_hi, s2_lo;
+  RVV_DFSQU_VF2 (s_hi, s_lo, s2_hi, s2_lo, vlen);
+  RVV_DFMUL_VF2_VF2
+    (s2_hi, s2_lo, t_hi, t_lo, tmp_hi, tmp_lo, vlen);
+  RVV_DFADD2_VF2_VF2
+    (s_hi, s_lo, tmp_hi, tmp_lo, t_hi, t_lo, vlen);
+
+  RVV_DFADD_VF_VF2
+    (VFMV_VF (1.0f, vlen), t_hi, t_lo, t_hi, t_lo, vlen);
+
+  t_hi = RVV_LIBMVEC_IMPL_NAME (sleef_f32_scale_two_steps, LMUL) (t_hi, q, vlen);
+  t_lo = RVV_LIBMVEC_IMPL_NAME (sleef_f32_scale_two_steps, LMUL) (t_lo, q, vlen);
+
+  VBOOL underflow = __riscv_vmflt
+    (d_hi, RVV_EXPF_MIN_INPUT_F, vlen);
+  t_hi = VFMERGE_VFM (t_hi, fp_posZero_f, underflow, vlen);
+  t_lo = VFMERGE_VFM (t_lo, fp_posZero_f, underflow, vlen);
+
+  *r_hi = t_hi;
+  *r_lo = t_lo;
+}
+#  undef RVV_F32_EXP_HELPERS_THIS_LMUL
+# endif
+#endif
+
 #undef RVV_F32_LOAD_LOG
 #undef RVV_F32_LOAD_EXP
 
@@ -1120,6 +1235,27 @@ RVV_LIBMVEC_IMPL_NAME (sleef_f32_log_pair, LMUL)
   while (0)
 
 #endif /* RVV_VFLOAT2_COMMON_HELPERS */
+
+/* Float-float reciprocal used by the clean coshf kernel.  Keep this
+   importer-dependent operation in the common math header; the skeleton
+   itself should expose only the algorithm and its data accesses.  */
+#ifndef RVV_COSHF_CLEAN_DF_HELPERS
+# define RVV_COSHF_CLEAN_DF_HELPERS
+
+# define DFREC_VF2_VF2(d_hi, d_lo, r_hi, r_lo, vlen)                          \
+  do                                                                          \
+    {                                                                         \
+      VFLOAT _d_hi = (d_hi);                                                  \
+      VFLOAT _d_lo = (d_lo);                                                  \
+      VFLOAT _t = VFDIV_VV (VFMV_VF (1.0f, (vlen)), _d_hi, (vlen));           \
+      VFLOAT _u = VFNMSUB_VV (_t, _d_hi, VFMV_VF (1.0f, (vlen)), (vlen));     \
+      _u = VFNMSAC_VV (_u, _t, _d_lo, (vlen));                                \
+      (r_hi) = _t;                                                            \
+      (r_lo) = VFMUL_VV (_u, _t, (vlen));                                     \
+    }                                                                         \
+  while (0)
+
+#endif /* RVV_COSHF_CLEAN_DF_HELPERS */
 
 /* Fixed scalar coefficients and endpoint constants for the single-precision
    atan family.  */
