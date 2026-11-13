@@ -327,6 +327,22 @@ static const scalar_t fp_posInf = __builtin_inff ();
 #define RVV_COSH_P_ODD1_D 0x1.6c16c17a09506p-10
 #define RVV_COSH_P_ODD2_D 0x1.a019b37a2b3dfp-16
 #define RVV_COSH_P_ODD3_D 0x1.289788d8bdadfp-22
+#define RVV_TWO_D 0x1.0p1
+#define RVV_Q63_SCALE_D 0x1.0p63
+#define RVV_Q60_SCALE_D 0x1.0p-60
+#define RVV_ERFC_MIN_CLIP_D 0x1.0p-60
+#define RVV_ERFC_EXP_P_RIGHT_BASE_I 0x1acc4c50c4
+#define RVV_ERFC_EXP_P_LEFT_BASE_I 0x888888889fe9c4
+#define RVV_ERFC_EXP_P_RIGHT0_I 0x16c16c185646e2LL
+#define RVV_ERFC_EXP_P_RIGHT1_I 0x3403401a3f740LL
+#define RVV_ERFC_EXP_P_RIGHT2_I 0x680665cc2958LL
+#define RVV_ERFC_EXP_P_RIGHT3_I 0xb8efdcde680LL
+#define RVV_ERFC_EXP_P_RIGHT4_I 0x128afc94c08LL
+#define RVV_ERFC_EXP_P_LEFT0_I 0x4000000000000000LL
+#define RVV_ERFC_EXP_P_LEFT1_I 0x40000000000000edLL
+#define RVV_ERFC_EXP_P_LEFT2_I 0x2000000000001659LL
+#define RVV_ERFC_EXP_P_LEFT3_I 0xaaaaaaaaaaa201bLL
+#define RVV_ERFC_EXP_P_LEFT4_I 0x2aaaaaaaaa03367LL
 
 #define RVV_EXPF_MIN_INPUT_F -104.0f
 
@@ -1548,6 +1564,96 @@ RVV_LIBMVEC_IMPL_NAME (atan2f_original_finite_pair, LMUL)
                      *r_hi, *r_lo, vlen);
 }
 #  undef RVV_ATAN_HELPERS_THIS_LMUL
+# endif
+#endif
+
+/* Shared double-precision cdfnorm/erfc finite helpers.  The translation-unit
+   entry requests this complete component around its skeleton imports; EH is
+   independent of the loading contract.  */
+#if (BIT_WIDTH == 64) && defined (RVV_NEED_F64_CDF_ERFC_FINITE)
+# if (LMUL == 1)
+#  ifndef RVV_CDF_ERFC_HELPERS_M1
+#   define RVV_CDF_ERFC_HELPERS_M1
+#   define RVV_CDF_ERFC_HELPERS_THIS_LMUL
+#  endif
+# elif (LMUL == 2)
+#  ifndef RVV_CDF_ERFC_HELPERS_M2
+#   define RVV_CDF_ERFC_HELPERS_M2
+#   define RVV_CDF_ERFC_HELPERS_THIS_LMUL
+#  endif
+# elif (LMUL == 4)
+#  ifndef RVV_CDF_ERFC_HELPERS_M4
+#   define RVV_CDF_ERFC_HELPERS_M4
+#   define RVV_CDF_ERFC_HELPERS_THIS_LMUL
+#  endif
+# elif (LMUL == 8)
+#  ifndef RVV_CDF_ERFC_HELPERS_M8
+#   define RVV_CDF_ERFC_HELPERS_M8
+#   define RVV_CDF_ERFC_HELPERS_THIS_LMUL
+#  endif
+# endif
+# ifdef RVV_CDF_ERFC_HELPERS_THIS_LMUL
+static inline void
+RVV_LIBMVEC_IMPL_NAME (cdfnorm_erfc_exp_neg_ab, LMUL)
+  (VFLOAT va, VFLOAT vb, VINT *n, VINT *z, size_t vlen)
+{
+  VFLOAT r = __riscv_vfmul (va, vb, vlen);
+  VFLOAT delta_r = __riscv_vfmsub (va, vb, r, vlen);
+  VFLOAT n_flt = __riscv_vfmul (r, -RVV_LN2_INV_D, vlen);
+  *n = __riscv_vfcvt_x (n_flt, vlen);
+  n_flt = __riscv_vfcvt_f (*n, vlen);
+  r = __riscv_vfnmacc (r, RVV_LN2_HI_D, n_flt, vlen);
+  delta_r = __riscv_vfnmacc (delta_r, RVV_LN2_LO_D, n_flt, vlen);
+
+  VINT r_fixed = __riscv_vfcvt_x
+    (__riscv_vfmul (r, RVV_Q63_SCALE_D, vlen), vlen);
+  VINT delta_r_fixed = __riscv_vfcvt_x
+    (__riscv_vfmul (delta_r, RVV_Q63_SCALE_D, vlen), vlen);
+  r_fixed = __riscv_vadd (r_fixed, delta_r_fixed, vlen);
+
+  VINT p_right
+    = PSTEP_I (RVV_ERFC_EXP_P_RIGHT0_I, r_fixed,
+        PSTEP_I (RVV_ERFC_EXP_P_RIGHT1_I, r_fixed,
+          PSTEP_I (RVV_ERFC_EXP_P_RIGHT2_I, r_fixed,
+            PSTEP_I (RVV_ERFC_EXP_P_RIGHT3_I, r_fixed,
+              PSTEP_I (RVV_ERFC_EXP_P_RIGHT4_I,
+                       RVV_ERFC_EXP_P_RIGHT_BASE_I, r_fixed, vlen), vlen), vlen), vlen), vlen);
+  VINT rsq = __riscv_vsmul (r_fixed, r_fixed, 1, vlen);
+  VINT r6 = __riscv_vsmul (rsq, rsq, 1, vlen);
+  r6 = __riscv_vsmul (r6, rsq, 1, vlen);
+  VINT p_left
+    = PSTEP_I (RVV_ERFC_EXP_P_LEFT0_I, r_fixed,
+        PSTEP_I (RVV_ERFC_EXP_P_LEFT1_I, r_fixed,
+          PSTEP_I (RVV_ERFC_EXP_P_LEFT2_I, r_fixed,
+            PSTEP_I (RVV_ERFC_EXP_P_LEFT3_I, r_fixed,
+              PSTEP_I (RVV_ERFC_EXP_P_LEFT4_I,
+                       RVV_ERFC_EXP_P_LEFT_BASE_I, r_fixed, vlen), vlen), vlen), vlen), vlen);
+  p_right = __riscv_vsmul (p_right, r6, 1, vlen);
+  p_right = __riscv_vadd (p_left, p_right, vlen);
+  *z = p_right;
+}
+
+static inline void
+RVV_LIBMVEC_IMPL_NAME (cdfnorm_erfc_recip_scale, LMUL)
+  (VFLOAT vx, VINT *b, VINT *m, size_t vlen)
+{
+  VFLOAT one = VFMV_VF (fp_posOne, vlen);
+  VFLOAT denom = __riscv_vfmadd (vx, RVV_TWO_D, one, vlen);
+  VFLOAT delta_denom = __riscv_vfsub (one, denom, vlen);
+  delta_denom = __riscv_vfmacc (delta_denom, RVV_TWO_D, vx, vlen);
+  VFLOAT recip, delta_recip;
+  DIV_N1D2 (one, denom, delta_denom, recip, delta_recip, vlen);
+  *m = __riscv_vsra (F_AS_I (vx), MAN_LEN, vlen);
+  *m = __riscv_vmax (*m, EXP_BIAS - 1, vlen);
+  *m = __riscv_vadd (*m, 63, vlen);
+  VFLOAT scale = I_AS_F (__riscv_vsll (*m, MAN_LEN, vlen));
+  *m = __riscv_vsub (*m, EXP_BIAS, vlen);
+  *b = __riscv_vfcvt_x (__riscv_vfmul (recip, scale, vlen), vlen);
+  delta_recip = __riscv_vfmul (delta_recip, scale, vlen);
+  *b = __riscv_vadd (*b, __riscv_vfcvt_x (delta_recip, vlen), vlen);
+}
+
+#  undef RVV_CDF_ERFC_HELPERS_THIS_LMUL
 # endif
 #endif
 
