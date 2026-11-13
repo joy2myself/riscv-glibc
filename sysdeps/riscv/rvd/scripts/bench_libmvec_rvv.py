@@ -129,6 +129,7 @@ Variant = Dict[str, Union[str, int]]
 FUNC_CONFIGS: Dict[str, Dict[str, object]] = {
     "erfinv": {"scalar_impl": None},
     "erfcinv": {"scalar_impl": None},
+    "expint1": {"scalar_impl": None},
 }
 
 

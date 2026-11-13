@@ -319,6 +319,8 @@ static const scalar_t fp_posInf = __builtin_inff ();
 #define RVV_EXP_X_MAX_D 0x1.65p+9
 #define RVV_LOG2_HI_D 0x1.62e42fefa4000p-1
 #define RVV_LOG2_LO_D -0x1.8432a1b0e2634p-43
+#define RVV_LOG2_HI_NEG_D (-RVV_LOG2_HI_D)
+#define RVV_LOG2_LO_NEG_D (-RVV_LOG2_LO_D)
 #define RVV_LOG2_BY2_HI_D 0x1.62e42fefa4000p-2
 #define RVV_LOG2_BY2_LO_D -0x1.8432a1b0e2634p-44
 
