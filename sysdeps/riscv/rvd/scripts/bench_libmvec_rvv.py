@@ -135,6 +135,11 @@ FUNC_CONFIGS: Dict[str, Dict[str, object]] = {
     "fastcosf": {"input_alias": "cosf", "scalar_impl": "cosf"},
     "fastsinf": {"input_alias": "sinf", "scalar_impl": "sinf"},
     "fastpowf": {"input_alias": "powf", "scalar_impl": "powf"},
+    "sincos": {
+        "abi": "ret2",
+        "input_alias": "sin",
+        "scalar_impl": "sincos",
+    },
 }
 
 
@@ -162,7 +167,9 @@ def _make_vector_variants(
         vtype = f"{vtype_prefix}{m_suffix}_t"
         setvl_suffix = f"{setvl_prefix}{m_suffix}"
         abi = str(config["abi"])
-        if abi == "arg2":
+        if abi == "ret2":
+            abi_suffix = "vl8l8" if elem_width == 64 else "vl4l4"
+        elif abi == "arg2":
             abi_suffix = "vv"
         else:
             abi_suffix = "v"
@@ -263,31 +270,51 @@ def _vector_variant_snippets(
 
     m_suffix = vtype.replace(f"vfloat{elem_width}", "").replace("_t", "")
 
-    call_args = ", ".join([vtype] * arity)
-    proto = (
-        f"extern {vtype} {name_sym}({call_args}) "
-        f"__asm__(\"{asm_sym}\");"
-    )
+    if abi == "ret2":
+        proto = (
+            f"extern void {name_sym}({vtype}, {vtype} *, {vtype} *) "
+            f"__asm__(\"{asm_sym}\");"
+        )
+    else:
+        call_args = ", ".join([vtype] * arity)
+        proto = (
+            f"extern {vtype} {name_sym}({call_args}) "
+            f"__asm__(\"{asm_sym}\");"
+        )
     vector_args = [
         f"  {vtype} arg{i} = "
         f"__riscv_vle{elem_width}_v_{elem_type}{m_suffix} "
         f"(&in->arg{i}[idx], vl);"
         for i in range(arity)
     ]
-    call_expr = f"{name_sym} (" + ", ".join(
-        f"arg{i}" for i in range(arity)
-    ) + ")"
-    caller = (
-        f"static double\n"
-        f"call_{idx} (const struct {args_type} *in, size_t idx)\n"
-        f"{{\n"
-        f"  size_t vl = __riscv_vsetvl_{setvl_suffix} ({simdlen});\n"
-        f"{chr(10).join(vector_args)}\n"
-        f"  {vtype} r = {call_expr};\n"
-        f"  return __riscv_vfmv_f_s_{elem_type}{m_suffix}_{elem_type} "
-        f"(r);\n"
-        f"}}\n"
-    )
+    if abi == "ret2":
+        caller = (
+            f"static double\n"
+            f"call_{idx} (const struct {args_type} *in, size_t idx)\n"
+            f"{{\n"
+            f"  size_t vl = __riscv_vsetvl_{setvl_suffix} ({simdlen});\n"
+            f"{chr(10).join(vector_args)}\n"
+            f"  {vtype} r0, r1;\n"
+            f"  {name_sym} (arg0, &r0, &r1);\n"
+            f"  return __riscv_vfmv_f_s_{elem_type}{m_suffix}_{elem_type} "
+            f"(r0) + __riscv_vfmv_f_s_{elem_type}{m_suffix}_{elem_type} (r1);\n"
+            f"}}\n"
+        )
+    else:
+        call_expr = f"{name_sym} (" + ", ".join(
+            f"arg{i}" for i in range(arity)
+        ) + ")"
+        caller = (
+            f"static double\n"
+            f"call_{idx} (const struct {args_type} *in, size_t idx)\n"
+            f"{{\n"
+            f"  size_t vl = __riscv_vsetvl_{setvl_suffix} ({simdlen});\n"
+            f"{chr(10).join(vector_args)}\n"
+            f"  {vtype} r = {call_expr};\n"
+            f"  return __riscv_vfmv_f_s_{elem_type}{m_suffix}_{elem_type} "
+            f"(r);\n"
+            f"}}\n"
+        )
     caller += (
         f"static bool\n"
         f"supported_{idx} (void)\n"
@@ -349,16 +376,54 @@ def _build_variants(
     for idx, variant in enumerate(variants_list):
         if variant["kind"] == "scalar":
             scalar_impl = str(config["scalar_impl"])
-            scalar_func = func if scalar_impl == "direct" else scalar_impl
-            caller = (
-                f"static double\n"
-                f"call_{idx} (const struct {args_type} *in, size_t idx)\n"
-                f"{{\n"
-                f"  return {scalar_func} (" + ", ".join(
-                    f"in->arg{i}[idx]" for i in range(arity)
-                ) + ");\n"
-                f"}}\n"
-            )
+            if scalar_impl == "sincos":
+                caller = (
+                    f"static double\n"
+                    f"call_{idx} (const struct {args_type} *in, size_t idx)\n"
+                    f"{{\n"
+                    f"  double s, c;\n"
+                    f"  sincos (in->arg0[idx], &s, &c);\n"
+                    f"  return s + c;\n"
+                    f"}}\n"
+                )
+            elif scalar_impl == "sincosf":
+                caller = (
+                    f"static double\n"
+                    f"call_{idx} (const struct {args_type} *in, size_t idx)\n"
+                    f"{{\n"
+                    f"  float s, c;\n"
+                    f"  sincosf (in->arg0[idx], &s, &c);\n"
+                    f"  return (double) s + (double) c;\n"
+                    f"}}\n"
+                )
+            elif scalar_impl == "sincospi":
+                caller = (
+                    f"static double\n"
+                    f"call_{idx} (const struct {args_type} *in, size_t idx)\n"
+                    f"{{\n"
+                    f"  return sinpi (in->arg0[idx]) + cospi (in->arg0[idx]);\n"
+                    f"}}\n"
+                )
+            elif scalar_impl == "sincospif":
+                caller = (
+                    f"static double\n"
+                    f"call_{idx} (const struct {args_type} *in, size_t idx)\n"
+                    f"{{\n"
+                    f"  return (double) sinpif (in->arg0[idx]) + "
+                    f"(double) cospif (in->arg0[idx]);\n"
+                    f"}}\n"
+                )
+            else:
+                scalar_func = func if scalar_impl == "direct" else scalar_impl
+                caller = (
+                    f"static double\n"
+                    f"call_{idx} (const struct {args_type} *in, size_t idx)\n"
+                    f"{{\n"
+                    f"  return {scalar_func} (" + ", ".join(
+                        f"in->arg{i}[idx]" for i in range(arity)
+                    ) + ");\n"
+                    f"}}\n"
+                )
             callers.append(caller)
             variant_entries.append(
                 f'  {{"{variant["asm_sym"]}", 1, call_{idx}, &in0, NULL}}'

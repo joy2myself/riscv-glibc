@@ -59,8 +59,12 @@
 
 #if LIBMVEC_ELEM_WIDTH == 64
 # define LIBMVEC_VARIANTS(X) RVV_LIBMVEC_VARIANTS_F64 (X)
+# define LIBMVEC_RET2_NAME(lmul, simdlen, fun) \
+  V_NAME_D1_D1 (lmul, simdlen, fun)
 #elif LIBMVEC_ELEM_WIDTH == 32
 # define LIBMVEC_VARIANTS(X) RVV_LIBMVEC_VARIANTS_F32 (X)
+# define LIBMVEC_RET2_NAME(lmul, simdlen, fun) \
+  V_NAME_F1_F1 (lmul, simdlen, fun)
 #else
 # error "Unsupported LIBMVEC_TYPE for RVV libmvec ABI test"
 #endif
