@@ -378,6 +378,13 @@ static const scalar_t fp_posInf = __builtin_inff ();
 #define RVV_LOG_U1_POLY0_F 0.3027294874e+0f
 #define RVV_LOG_U1_POLY1_F 0.3996108174e+0f
 #define RVV_LOG_U1_POLY2_F 0.6666694880e+0f
+#define RVV_LN10_HI_F 2.3025851249694824219f
+#define RVV_LN10_LO_F -3.1705172516493593157e-08f
+/* log10(2) split used by both exp10f reduction graphs.  */
+#define RVV_EXP10F_MAX_INPUT_F 38.5318394191036238941387f
+#define RVV_EXP10F_MIN_INPUT_F -50.0f
+#define RVV_EXP10F_SOURCE_LN10_HI 2.3025851249694824219
+#define RVV_EXP10F_SOURCE_LN10_LO -3.1705172516493593157e-08
 /* The sine/cosine reconstruction is shared by the trig-pi graphs.
    Keep their common coefficients separate from routine EH boundaries.  */
 #define RVV_LIBMVEC_TRIGPI_TINY_EXPONENT 99u
