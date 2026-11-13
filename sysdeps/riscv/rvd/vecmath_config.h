@@ -113,6 +113,10 @@ rvv_f64_to_f32_dynamic (double value)
 #define VFMACC_VV_M(mask, op1, op2, op3, vlen) \
   __MAKE_VFMACC_VV_M ((mask), (op1), (op2), (op3), (vlen))
 
+#define RVV_VLUXEI32_F(base, index, vlen)                                     \
+  __VCFG_PASTE4 (__riscv_vluxei32_v_f, BIT_WIDTH, m, LMUL)                    \
+    ((base), (index), (vlen))
+
 #define VMOR(op1, op2, vlen) \
   __riscv_vmor ((op1), (op2), (vlen))
 
@@ -215,6 +219,15 @@ extern const struct v_log_data
 {
   const int64_t table[1 << V_LOG_TABLE_BITS];
 } __v_log_data attribute_hidden;
+
+/* Indexed single-precision rempif data: 104 exponent-selected rows of four floats.
+   Shared by sinf/cosf/sincosf/tanf and the fastsinf/fastcosf fallbacks,
+   for clean and source-original paths.  Pi-scaled trig needs no such table.  */
+#define V_REMPITABSP_LEN 416
+extern const struct v_sleef_trig_data
+{
+  const float rempitabsp[V_REMPITABSP_LEN];
+} __v_sleef_trig_data attribute_hidden;
 
 /* Large-argument reduction table for the double-precision cos
    implementation.  */

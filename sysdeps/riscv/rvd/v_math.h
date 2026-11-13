@@ -72,6 +72,30 @@ static const uint64_t class_finite_pos = 0x60;
 #define RVV_PIBY2_LO_F -0x1.777a5cp-25f
 #define RVV_PIBY4_F 0x1.921fb6p-1f
 #define RVV_PIBY4_LO_F -0x1.777a5cp-26f
+#define RVV_TRIG_RANGE_MAX2 125.0f
+#define RVV_TRIG_REMPI_TWO23 8388608.0f
+#define RVV_TRIG_REMPI_FOUR 4.0f
+#define RVV_TRIG_REMPI_NEG_QUARTER -0.25f
+#define RVV_TRIG_REMPI_NEG_FOUR -4.0f
+#define RVV_TRIG_REMPI_SMALL 0.7f
+
+#define RVV_SINF_REMPI_EXPONENT_BIAS 25
+#define RVV_SINF_REMPI_SCALE_LIMIT (90 - 25)
+#define RVV_SINF_REMPI_SCALE -64
+#define RVV_SINF_REMPI_INDEX_SHIFT 4
+
+#define RVV_TRIG_NEG_PIBY2_A2_F \
+  (-3.1414794921875f * 0.5f)
+#define RVV_TRIG_NEG_PIBY2_B2_F \
+  (-0.00011315941810607910156f * 0.5f)
+#define RVV_TRIG_NEG_PIBY2_C2_F \
+  (-1.9841872589410058936e-09f * 0.5f)
+
+/* Reduced-angle sine polynomial shared by sine/cosine and u35 fallback.  */
+#define RVV_TRIG_SIN_POLY0_F 2.6083159809786593541503e-06f
+#define RVV_TRIG_SIN_POLY1_F -0.0001981069071916863322258f
+#define RVV_TRIG_SIN_POLY2_F 0.00833307858556509017944336f
+#define RVV_TRIG_SIN_POLY3_F -0.166666597127914428710938f
 
 /* Shared constants for the source-original single-precision vilogbk graph.  */
 #define RVV_F32_EXPONENT_MASK 0xffu
@@ -92,18 +116,29 @@ static const uint64_t class_finite_pos = 0x60;
 #undef VUINT
 #undef VBOOL
 #undef F_AS_I
+#undef F_AS_I_F
 #undef F_AS_U
+#undef F_AS_U_F
 #undef I_AS_F
+#undef I_AS_F_F
 #undef U_AS_F
+#undef U_AS_F_F
 #undef I_AS_U
+#undef I_AS_U_F
 #undef U_AS_I
+#undef U_AS_I_F
 #undef VMVI_VX
+#undef VMVI_VX_F
 #undef VMVU_VX
+#undef VMVU_VX_F
 #undef VFMV_VF
+#undef VFMV_VF_F
 #undef EXP_BIAS
 #undef MAN_LEN
 #undef EXP_BIAS_F
 #undef MAN_LEN_F
+#undef fp_negOne_f
+#undef fp_sNaN_f
 
 #define MAKE_VTYPE(A) __PASTE3 (A, BIT_WIDTH, __PASTE3 (m, LMUL, _t))
 #define MAKE_TYPE(A) __PASTE3 (A, BIT_WIDTH, _t)
@@ -120,6 +155,7 @@ static const scalar_t fp_negInf = -__builtin_inf ();
 static const scalar_t fp_negZero = -0.;
 static const scalar_t fp_posZero = 0.0;
 static const scalar_t fp_posOne = 0x1.0p0;
+static const scalar_t fp_negOne = -0x1.0p0;
 static const scalar_t fp_posHalf = 0x1.0p-1;
 static const scalar_t fp_posInf = __builtin_inf ();
 # endif
@@ -134,6 +170,7 @@ static const scalar_t fp_negInf = -__builtin_inff ();
 static const scalar_t fp_negZero = -0.f;
 static const scalar_t fp_posZero = 0.0f;
 static const scalar_t fp_posOne = 0x1.0p0f;
+static const scalar_t fp_negOne = -0x1.0p0f;
 static const scalar_t fp_posHalf = 0x1.0p-1f;
 static const scalar_t fp_posInf = __builtin_inff ();
 # endif
@@ -146,6 +183,8 @@ static const scalar_t fp_posInf = __builtin_inff ();
 #define fp_posOne_f fp_posOne
 #define fp_posZero_f fp_posZero
 #define fp_posInf_f fp_posInf
+#define fp_negOne_f fp_negOne
+#define fp_sNaN_f fp_sNaN
 
 /* For MAKE_VBOOL, the value is BIT_WIDTH/LMUL for the current element size. */
 #if (BIT_WIDTH == 64)
@@ -194,6 +233,19 @@ static const scalar_t fp_posInf = __builtin_inff ();
 #define VMVI_VX MAKE_FUNC (__riscv_vmv_v_x_i)
 #define VMVU_VX MAKE_FUNC (__riscv_vmv_v_x_u)
 #define VFMV_VF MAKE_FUNC (__riscv_vfmv_v_f_f)
+
+/* Float-qualified spellings used by single-precision kernels.  The
+   importer already selects the element width, so these are aliases rather
+   than a second intrinsic family.  */
+#define F_AS_I_F F_AS_I
+#define F_AS_U_F F_AS_U
+#define I_AS_F_F I_AS_F
+#define U_AS_F_F U_AS_F
+#define I_AS_U_F I_AS_U
+#define U_AS_I_F U_AS_I
+#define VMVI_VX_F VMVI_VX
+#define VMVU_VX_F VMVU_VX
+#define VFMV_VF_F VFMV_VF
 
 #define IDENTIFY_F IDENTIFY
 
@@ -633,6 +685,22 @@ static const scalar_t fp_posInf = __builtin_inff ();
       VFLOAT _cross_hi = VFMADD_VV (_x_lo, _y_hi, _residual, (vlen));         \
       (r_hi) = _s;                                                            \
       (r_lo) = VFMADD_VV (_x_hi, _y_lo, _cross_hi, (vlen));                   \
+    }                                                                         \
+  while (0)
+
+/* Source dfmul_vf_vf2_vf2: return the collapsed scalar product of two
+   double-float pairs with the source's nested FMA association.  */
+#define RVV_DFMUL_VF2_VF2_SCALAR(x_hi, x_lo, y_hi, y_lo, result,              \
+                                 vlen)                                        \
+  do                                                                          \
+    {                                                                         \
+      VFLOAT _x_hi = (x_hi);                                                  \
+      VFLOAT _x_lo = (x_lo);                                                  \
+      VFLOAT _y_hi = (y_hi);                                                  \
+      VFLOAT _y_lo = (y_lo);                                                  \
+      VFLOAT _low = VFMADD_VV (_x_lo, _y_hi,                                  \
+                               VFMUL_VV (_x_hi, _y_lo, (vlen)), (vlen));      \
+      (result) = VFMADD_VV (_x_hi, _y_hi, _low, (vlen));                      \
     }                                                                         \
   while (0)
 
@@ -1102,6 +1170,13 @@ RVV_LIBMVEC_IMPL_NAME (rvv_select_i_lt_f32, LMUL)
   VBOOL m = __riscv_vmflt (f0, f1, vlen);
   return __riscv_vmerge (y, x, m, vlen);
 }
+static inline VFLOAT
+RVV_LIBMVEC_IMPL_NAME (rvv_vrint_f32, LMUL)
+  (VFLOAT value, size_t vlen)
+{
+  VINT rounded = RVV_VFCVT_X_F_RNE (value, vlen);
+  return __riscv_vfcvt_f (rounded, vlen);
+}
 
 #  undef RVV_F32_COMMON_HELPERS_THIS_LMUL
 # endif
@@ -1314,5 +1389,158 @@ RVV_LIBMVEC_IMPL_NAME (atan2f_original_finite_pair, LMUL)
                      *r_hi, *r_lo, vlen);
 }
 #  undef RVV_ATAN_HELPERS_THIS_LMUL
+# endif
+#endif
+
+/* Shared single-precision table-based trigonometric reduction.  Keep
+   its conversion points, bitwise sign insertion, table reduction and
+   late special-value selection order intact.  */
+#if (BIT_WIDTH == 32) \
+  && defined (RVV_NEED_F32_TRIG_REDUCTION)
+# if (LMUL == 1)
+#  ifndef RVV_F32_TRIG_REDUCTION_HELPERS_M1
+#   define RVV_F32_TRIG_REDUCTION_HELPERS_M1
+#   define RVV_F32_TRIG_REDUCTION_HELPERS_THIS_LMUL
+#  endif
+# elif (LMUL == 2)
+#  ifndef RVV_F32_TRIG_REDUCTION_HELPERS_M2
+#   define RVV_F32_TRIG_REDUCTION_HELPERS_M2
+#   define RVV_F32_TRIG_REDUCTION_HELPERS_THIS_LMUL
+#  endif
+# elif (LMUL == 4)
+#  ifndef RVV_F32_TRIG_REDUCTION_HELPERS_M4
+#   define RVV_F32_TRIG_REDUCTION_HELPERS_M4
+#   define RVV_F32_TRIG_REDUCTION_HELPERS_THIS_LMUL
+#  endif
+# elif (LMUL == 8)
+#  ifndef RVV_F32_TRIG_REDUCTION_HELPERS_M8
+#   define RVV_F32_TRIG_REDUCTION_HELPERS_M8
+#   define RVV_F32_TRIG_REDUCTION_HELPERS_THIS_LMUL
+#  endif
+# endif
+# ifdef RVV_F32_TRIG_REDUCTION_HELPERS_THIS_LMUL
+
+static inline VFLOAT
+RVV_LIBMVEC_IMPL_NAME (sinf_original_or_sign, LMUL)
+  (VFLOAT x, VFLOAT y, size_t vlen)
+{
+  VUINT sign = __riscv_vand (F_AS_U (y), 0x80000000u, vlen);
+  return U_AS_F (__riscv_vor (F_AS_U (x), sign, vlen));
+}
+
+static inline VFLOAT
+RVV_LIBMVEC_IMPL_NAME (sinf_original_reduce_quarter, LMUL)
+  (VFLOAT x, VINT *q_out, size_t vlen)
+{
+  VFLOAT c = __riscv_vfsgnjx
+    (VFMV_VF (RVV_TRIG_REMPI_TWO23, vlen), x, vlen);
+  VFLOAT x4 = VFMUL_VF (x, RVV_TRIG_REMPI_FOUR, vlen);
+  VFLOAT abs_x4 = __riscv_vfabs (x4, vlen);
+  VFLOAT abs_x = __riscv_vfabs (x, vlen);
+  VBOOL x4_large = __riscv_vmfgt
+    (abs_x4, RVV_TRIG_REMPI_TWO23, vlen);
+  VBOOL x_large = __riscv_vmfgt
+    (abs_x, RVV_TRIG_REMPI_TWO23, vlen);
+
+  VFLOAT rint4x = VFMADD_VV
+    (VFMV_VF (RVV_TRIG_REMPI_FOUR, vlen), x, c, vlen);
+  rint4x = VFSUB_VV (rint4x, c, vlen);
+  rint4x = RVV_LIBMVEC_IMPL_NAME (sinf_original_or_sign, LMUL)
+    (rint4x, x, vlen);
+  rint4x = VMERGE_VVM_F (rint4x, x4, x4_large, vlen);
+
+  VFLOAT rintx = VFADD_VV (x, c, vlen);
+  rintx = VFSUB_VV (rintx, c, vlen);
+  rintx = RVV_LIBMVEC_IMPL_NAME (sinf_original_or_sign, LMUL)
+    (rintx, x, vlen);
+  rintx = VMERGE_VVM_F (rintx, x, x_large, vlen);
+
+  VFLOAT rem = VFMADD_VV
+    (VFMV_VF (RVV_TRIG_REMPI_NEG_QUARTER, vlen), rint4x, x,
+              vlen);
+  *q_out = __riscv_vfcvt_rtz_x
+    (VFMADD_VV (VFMV_VF (RVV_TRIG_REMPI_NEG_FOUR, vlen), rintx,
+                rint4x,
+                vlen), vlen);
+  return rem;
+}
+
+static inline void
+RVV_LIBMVEC_IMPL_NAME (sinf_original_reduce_large, LMUL)
+  (VFLOAT a, VFLOAT *out_hi, VFLOAT *out_lo, VINT *out_q, size_t vlen)
+{
+  const struct v_sleef_trig_data *trig_data =
+    ptr_barrier (&__v_sleef_trig_data);
+
+  /* Exact exponent-field adapter for the source reduction.  */
+  VINT ex;
+  {
+    VUINT bits = F_AS_U (a);
+    VUINT exponent = __riscv_vsrl (bits, MAN_LEN_F, vlen);
+    exponent = __riscv_vand (exponent, 0xff, vlen);
+    ex = __riscv_vsub (U_AS_I (exponent), EXP_BIAS_F, vlen);
+  }
+  ex = __riscv_vsub (ex, RVV_SINF_REMPI_EXPONENT_BIAS, vlen);
+
+  VBOOL scale_mask = __riscv_vmsgt
+    (ex, RVV_SINF_REMPI_SCALE_LIMIT, vlen);
+  VINT scale = VMERGE_VXM_I
+    (VMVI_VX (0, vlen), RVV_SINF_REMPI_SCALE, scale_mask, vlen);
+  /* Apply the exact exponent-field scaling.  */
+  a = I_AS_F (__riscv_vadd
+    (F_AS_I (a), __riscv_vsll (scale, MAN_LEN_F, vlen), vlen));
+
+  VBOOL ex_negative = __riscv_vmslt (ex, 0, vlen);
+  ex = VMERGE_VXM_I (ex, 0, ex_negative, vlen);
+  ex = __riscv_vsll (ex, RVV_SINF_REMPI_INDEX_SHIFT, vlen);
+  VUINT ex_u = I_AS_U (ex);
+
+  VFLOAT tab0 = RVV_VLUXEI32_F (trig_data->rempitabsp, ex_u, vlen);
+  VFLOAT tab1 = RVV_VLUXEI32_F (trig_data->rempitabsp + 1, ex_u, vlen);
+  VFLOAT tab2 = RVV_VLUXEI32_F (trig_data->rempitabsp + 2, ex_u, vlen);
+  VFLOAT tab3 = RVV_VLUXEI32_F (trig_data->rempitabsp + 3, ex_u, vlen);
+
+  VFLOAT x_hi, x_lo;
+  RVV_DFMUL_VF_VF (a, tab0, x_hi, x_lo, vlen);
+  VINT q;
+  x_hi = RVV_LIBMVEC_IMPL_NAME (sinf_original_reduce_quarter, LMUL)
+    (x_hi, &q, vlen);
+  RVV_DFNORMALIZE_VF2 (x_hi, x_lo, x_hi, x_lo, vlen);
+
+  VFLOAT y_hi, y_lo;
+  RVV_DFMUL_VF_VF (a, tab1, y_hi, y_lo, vlen);
+  RVV_DFADD2_VF2_VF2
+    (x_hi, x_lo, y_hi, y_lo, x_hi, x_lo, vlen);
+  VINT q_part;
+  x_hi = RVV_LIBMVEC_IMPL_NAME (sinf_original_reduce_quarter, LMUL)
+    (x_hi, &q_part, vlen);
+  q = __riscv_vadd (q, q_part, vlen);
+  RVV_DFNORMALIZE_VF2 (x_hi, x_lo, x_hi, x_lo, vlen);
+
+  y_hi = tab2;
+  y_lo = tab3;
+  RVV_DFMUL_VF2_VF
+    (y_hi, y_lo, a, y_hi, y_lo, vlen);
+  RVV_DFADD2_VF2_VF2
+    (x_hi, x_lo, y_hi, y_lo, x_hi, x_lo, vlen);
+  RVV_DFNORMALIZE_VF2 (x_hi, x_lo, x_hi, x_lo, vlen);
+
+  RVV_DFMUL_VF2_VF2
+    (x_hi, x_lo,
+     VFMV_VF ((RVV_PI_F * 2.0f), vlen),
+     VFMV_VF ((RVV_PI_LO_F * 2.0f), vlen),
+     x_hi, x_lo, vlen);
+
+  VBOOL a_small = __riscv_vmflt
+    (__riscv_vfabs (a, vlen), RVV_TRIG_REMPI_SMALL, vlen);
+  x_hi = VMERGE_VVM_F (x_hi, a, a_small, vlen);
+  x_lo = VFMERGE_VFM (x_lo, fp_posZero_f, a_small, vlen);
+
+  *out_hi = x_hi;
+  *out_lo = x_lo;
+  *out_q = q;
+}
+
+#  undef RVV_F32_TRIG_REDUCTION_HELPERS_THIS_LMUL
 # endif
 #endif
