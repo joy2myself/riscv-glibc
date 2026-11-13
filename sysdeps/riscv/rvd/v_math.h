@@ -45,6 +45,7 @@
 
 static const uint64_t class_sNaN = 0x100;
 static const uint64_t class_NaN = 0x300;
+static const uint64_t class_negInf = 0x1;
 static const uint64_t class_Inf = 0x81;
 static const uint64_t class_negZero = 0x8;
 static const uint64_t class_Zero = 0x18;
