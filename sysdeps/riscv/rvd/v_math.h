@@ -159,6 +159,7 @@ static const uint64_t class_finite_pos = 0x60;
 #undef BIT_WIDTH_F
 #undef fp_negOne_f
 #undef fp_sNaN_f
+#undef fp_qNaN_f
 
 #define MAKE_VTYPE(A) __PASTE3 (A, BIT_WIDTH, __PASTE3 (m, LMUL, _t))
 #define MAKE_TYPE(A) __PASTE3 (A, BIT_WIDTH, _t)
@@ -171,6 +172,7 @@ static const uint64_t class_finite_pos = 0x60;
 #  define _V_MATH_SCALAR_64
 typedef double scalar_t;
 static const scalar_t fp_sNaN = __builtin_nans ("");
+static const scalar_t fp_qNaN = __builtin_nan ("");
 static const scalar_t fp_negInf = -__builtin_inf ();
 static const scalar_t fp_negZero = -0.;
 static const scalar_t fp_posZero = 0.0;
@@ -186,6 +188,7 @@ static const scalar_t fp_posInf = __builtin_inf ();
 #  define _V_MATH_SCALAR_32
 typedef float scalar_t;
 static const scalar_t fp_sNaN = __builtin_nansf ("");
+static const scalar_t fp_qNaN = __builtin_nanf ("");
 static const scalar_t fp_negInf = -__builtin_inff ();
 static const scalar_t fp_negZero = -0.f;
 static const scalar_t fp_posZero = 0.0f;
@@ -206,6 +209,7 @@ static const scalar_t fp_posInf = __builtin_inff ();
 #define fp_posInf_f fp_posInf
 #define fp_negOne_f fp_negOne
 #define fp_sNaN_f fp_sNaN
+#define fp_qNaN_f fp_qNaN
 
 /* For MAKE_VBOOL, the value is BIT_WIDTH/LMUL for the current element size. */
 #if (BIT_WIDTH == 64)
