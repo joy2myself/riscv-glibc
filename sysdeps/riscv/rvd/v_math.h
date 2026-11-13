@@ -103,11 +103,17 @@ static const uint64_t class_finite_pos = 0x60;
 #define RVV_PIBY4_F 0x1.921fb6p-1f
 #define RVV_PIBY4_LO_F -0x1.777a5cp-26f
 #define RVV_TRIG_RANGE_MAX2 125.0f
+#define RVV_TRIG_U35_RANGE_MAX_F 39000.0f
 #define RVV_TRIG_REMPI_TWO23 8388608.0f
 #define RVV_TRIG_REMPI_FOUR 4.0f
 #define RVV_TRIG_REMPI_NEG_QUARTER -0.25f
 #define RVV_TRIG_REMPI_NEG_FOUR -4.0f
 #define RVV_TRIG_REMPI_SMALL 0.7f
+/* Four-part split used by the u35 fallbacks outside the small interval.  */
+#define RVV_TRIG_NEG_PI_A_F -3.140625f
+#define RVV_TRIG_NEG_PI_B_F -0.0009670257568359375f
+#define RVV_TRIG_NEG_PI_C_F -6.2771141529083251953e-07f
+#define RVV_TRIG_NEG_PI_D_F -1.2154201256553420762e-10f
 
 #define RVV_SINF_REMPI_EXPONENT_BIAS 25
 #define RVV_SINF_REMPI_SCALE_LIMIT (90 - 25)
@@ -120,6 +126,18 @@ static const uint64_t class_finite_pos = 0x60;
   (-0.00011315941810607910156f * 0.5f)
 #define RVV_TRIG_NEG_PIBY2_C2_F \
   (-1.9841872589410058936e-09f * 0.5f)
+
+/* Shared fast sine polynomial, also used after the fast cosine
+   phase reduction.  Float and source double spellings remain distinct.  */
+#ifndef RVV_FASTCOSF_CONSTANTS
+# define RVV_FASTCOSF_CONSTANTS
+# define RVV_FASTTRIG_POLY0_F -0.1881748176e-3f
+# define RVV_FASTTRIG_POLY1_F +0.8323502727e-2f
+# define RVV_FASTTRIG_POLY2_F -0.1666651368e+0f
+# define RVV_FASTTRIG_POLY0_D -0.1881748176e-3
+# define RVV_FASTTRIG_POLY1_D +0.8323502727e-2
+# define RVV_FASTTRIG_POLY2_D -0.1666651368e+0
+#endif
 
 #ifndef RVV_ERFF_CONSTANTS
 # define RVV_ERFF_CONSTANTS
