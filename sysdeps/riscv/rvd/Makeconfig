@@ -62,6 +62,7 @@ libmvec-float-funcs-bare = \
   sinf \
   sinpif \
   tanf \
+  tanhf \
 
 libmvec-float-funcs-with-data = \
   powf \
@@ -243,6 +244,7 @@ libmvec-float-bench-funcs = \
   sinpif \
   sqrtf \
   tanf \
+  tanhf \
 
 bench-libmvec-double = \
   $(addprefix double-, $(libmvec-double-bench-funcs)) \
