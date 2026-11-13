@@ -603,6 +603,16 @@ static const scalar_t fp_posInf = __builtin_inff ();
 #define RVV_LOG2_U1_POLY0_F 0.4374550283e+0f
 #define RVV_LOG2_U1_POLY1_F 0.5764790177e+0f
 #define RVV_LOG2_U1_POLY2_F 0.9618012905120f
+#define RVV_LOG10F_SOURCE_LOG10_2_HI 0.30103001
+#define RVV_LOG10F_SOURCE_LOG10_2_LO -1.432098889e-08
+#define RVV_LOG10F_SOURCE_TWO_LOG10_E_HI 0.868588984
+#define RVV_LOG10F_SOURCE_TWO_LOG10_E_LO -2.170757285e-08
+
+#define RVV_LOG10F_SOURCE_INV_075 (1.0 / 0.75)
+#define RVV_LOG10F_SOURCE_SUBNORMAL_EXP_ADJUST 64
+#define RVV_LOG10F_SOURCE_POLY0_D 0.1314289868
+#define RVV_LOG10F_SOURCE_POLY1_D 0.1735493541
+#define RVV_LOG10F_SOURCE_POLY2_D 0.2895309627
 #define RVV_LN10_HI_F 2.3025851249694824219f
 #define RVV_LN10_LO_F -3.1705172516493593157e-08f
 /* log10(2) split used by both exp10f reduction graphs.  */
@@ -2802,5 +2812,187 @@ RVV_LIBMVEC_IMPL_NAME (log2f_original_kernel, LMUL)
 }
 
 #  undef RVV_F32_LOG2_KERNEL_THIS_LMUL
+# endif
+#endif
+
+/* Source-shaped log10f components: the shared finite graph and its source
+   scalar-cast wrapper have independent requests and per-LMUL guards.  */
+
+#if (BIT_WIDTH == 32) \
+    && (defined (RVV_NEED_F32_LOG10_CORE) \
+        || defined (RVV_NEED_F32_LOG10_SOURCE))
+# if LMUL == 1
+#  ifndef RVV_F32_LOG10_CORE_M1
+#   define RVV_F32_LOG10_CORE_M1
+#   define RVV_F32_LOG10_CORE_THIS_LMUL
+#  endif
+# elif LMUL == 2
+#  ifndef RVV_F32_LOG10_CORE_M2
+#   define RVV_F32_LOG10_CORE_M2
+#   define RVV_F32_LOG10_CORE_THIS_LMUL
+#  endif
+# elif LMUL == 4
+#  ifndef RVV_F32_LOG10_CORE_M4
+#   define RVV_F32_LOG10_CORE_M4
+#   define RVV_F32_LOG10_CORE_THIS_LMUL
+#  endif
+# elif LMUL == 8
+#  ifndef RVV_F32_LOG10_CORE_M8
+#   define RVV_F32_LOG10_CORE_M8
+#   define RVV_F32_LOG10_CORE_THIS_LMUL
+#  endif
+# endif
+# ifdef RVV_F32_LOG10_CORE_THIS_LMUL
+
+/* The two log10 entry variants share a finite graph with different
+   scalar constant representations.  The original variant converts
+   doubles to floats under the caller's FRM; clean receives materialized
+   float constants so its entry EH path gains no conversion NX effects.  */
+
+/* Shared log10 reduction and late fixups.  */
+static VFLOAT
+RVV_LIBMVEC_IMPL_NAME (log10f_finite_with_coefficients, LMUL)
+  (VFLOAT d, float poly0, float poly1, float poly2, size_t vlen)
+{
+  /* Normalize positive subnormals before extracting e/m.  */
+  VBOOL subnormal = __riscv_vmflt (d, RVV_FLT_MIN_F, vlen);
+  VFLOAT d_scaled = VFMUL_VF (d, RVV_F32_NORMALIZE_SCALE_F, vlen);
+  d = VMERGE_VVM_F (d, d_scaled, subnormal, vlen);
+
+  /* e = ilogb((4/3)*d), m = d * 2^(-e).  */
+  VFLOAT d_adj = VFMUL_VF (d, RVV_LOG10F_SOURCE_INV_075, vlen);
+  /* Extract the normalized exponent.  */
+  VINT e;
+  {
+    VUINT q = __riscv_vsrl (F_AS_U (d_adj), MAN_LEN_F, vlen);
+    q = __riscv_vand (q, 0xff, vlen);
+    e = __riscv_vsub (U_AS_I (q), EXP_BIAS_F, vlen);
+  }
+  /* Apply the source exponent-bit adjustment.  */
+  VFLOAT m;
+  {
+    VINT input_q = __riscv_vneg (e, vlen);
+
+    /* Add the exponent to an already-normalized float.  */
+    m = I_AS_F (__riscv_vadd (
+        F_AS_I (d), __riscv_vsll (input_q, MAN_LEN_F, vlen), vlen));
+  }
+  e = VMERGE_VVM_I
+    (e, __riscv_vsub (e, RVV_LOG10F_SOURCE_SUBNORMAL_EXP_ADJUST, vlen),
+     subnormal, vlen);
+
+  /* x = (m - 1) / (m + 1), retaining the source double-float pair.  */
+  VFLOAT num_hi, num_lo;
+  VFLOAT den_hi, den_lo;
+  RVV_DFADD2_VF_VF (VFMV_VF (-1.0f, vlen), m,
+                    num_hi, num_lo, vlen);
+  RVV_DFADD2_VF_VF (VFMV_VF (1.0f, vlen), m,
+                    den_hi, den_lo, vlen);
+
+  VFLOAT x_hi, x_lo;
+  RVV_DFDIV_VF2_VF2 (num_hi, num_lo, den_hi, den_lo,
+                     x_hi, x_lo, vlen);
+  VFLOAT x2 = VFMUL_VV (x_hi, x_hi, vlen);
+
+  VFLOAT t = VFMV_VF (poly0, vlen);
+  t = VFMADD_VV (t, x2,
+                 VFMV_VF (poly1, vlen),
+                 vlen);
+  t = VFMADD_VV (t, x2,
+                 VFMV_VF (poly2, vlen),
+                 vlen);
+
+  /* s = e*log10(2) + x*(2*log10(e)) + x^3*t.  */
+  VFLOAT ef = __riscv_vfcvt_f (e, vlen);
+  VFLOAT s_hi, s_lo;
+  RVV_DFMUL_VF2_VF (
+                    VFMV_VF (rvv_f64_to_f32_dynamic (RVV_LOG10F_SOURCE_LOG10_2_HI), vlen),
+                    VFMV_VF (rvv_f64_to_f32_dynamic (RVV_LOG10F_SOURCE_LOG10_2_LO), vlen),
+                    ef,
+                    s_hi, s_lo, vlen);
+
+  VFLOAT x_scale_hi, x_scale_lo;
+  RVV_DFMUL_VF2_VF2 (
+                     x_hi, x_lo,
+                     VFMV_VF
+                     (rvv_f64_to_f32_dynamic (RVV_LOG10F_SOURCE_TWO_LOG10_E_HI), vlen),
+                     VFMV_VF
+                     (rvv_f64_to_f32_dynamic (RVV_LOG10F_SOURCE_TWO_LOG10_E_LO), vlen),
+                     x_scale_hi, x_scale_lo, vlen);
+  RVV_DFADD_VF2_VF2 (s_hi, s_lo, x_scale_hi, x_scale_lo,
+                     s_hi, s_lo, vlen);
+
+  VFLOAT poly_tail = VFMUL_VV (VFMUL_VV (x2, x_hi, vlen), t, vlen);
+  RVV_DFADD_VF2_VF2_VF (s_hi, s_lo, poly_tail,
+                        s_hi, s_lo, vlen);
+
+  VFLOAT result = VFADD_VV (s_hi, s_lo, vlen);
+
+  /* Late fixup order: +Inf, negative/NaN, then zero.  */
+  VUINT vclass = __riscv_vfclass (d, vlen);
+  VBOOL pos_inf, nan, zero;
+  IDENTIFY_F (vclass, class_Inf, pos_inf, vlen);
+  VBOOL neg = __riscv_vmflt (d, fp_posZero_f, vlen);
+  IDENTIFY_F (vclass, class_NaN, nan, vlen);
+  IDENTIFY_F (vclass, class_Zero, zero, vlen);
+  VBOOL invalid = __riscv_vmor (neg, nan, vlen);
+
+  result = VMERGE_VVM_F (result, VFMV_VF (fp_posInf_f, vlen),
+                         pos_inf, vlen);
+  result = VMERGE_VVM_F (result, VFMV_VF (fp_qNaN_f, vlen),
+                         invalid, vlen);
+  result = VMERGE_VVM_F (result, VFMV_VF (fp_negInf_f, vlen),
+                         zero, vlen);
+
+  return result;
+}
+#  undef RVV_F32_LOG10_CORE_THIS_LMUL
+# endif
+#endif
+
+#if (BIT_WIDTH == 32) && defined (RVV_NEED_F32_LOG10_SOURCE)
+# if LMUL == 1
+#  ifndef RVV_F32_LOG10_SOURCE_M1
+#   define RVV_F32_LOG10_SOURCE_M1
+#   define RVV_F32_LOG10_SOURCE_THIS_LMUL
+#  endif
+# elif LMUL == 2
+#  ifndef RVV_F32_LOG10_SOURCE_M2
+#   define RVV_F32_LOG10_SOURCE_M2
+#   define RVV_F32_LOG10_SOURCE_THIS_LMUL
+#  endif
+# elif LMUL == 4
+#  ifndef RVV_F32_LOG10_SOURCE_M4
+#   define RVV_F32_LOG10_SOURCE_M4
+#   define RVV_F32_LOG10_SOURCE_THIS_LMUL
+#  endif
+# elif LMUL == 8
+#  ifndef RVV_F32_LOG10_SOURCE_M8
+#   define RVV_F32_LOG10_SOURCE_M8
+#   define RVV_F32_LOG10_SOURCE_THIS_LMUL
+#  endif
+# endif
+# ifdef RVV_F32_LOG10_SOURCE_THIS_LMUL
+/* Source-facing wrapper.  The casts are performed before entering the finite
+   graph; all observe the caller's FRM, and the sticky exception state is
+   equivalent to the source cast sites.  */
+static VFLOAT
+RVV_LIBMVEC_IMPL_NAME (log10f_original_kernel, LMUL)
+  (VFLOAT d, size_t vlen)
+{
+  /* Retain the pre-kernel scalar conversions and their exception effects.
+     Their discarded values previously occupied unused structure fields.  */
+  (void) rvv_f64_to_f32_dynamic (RVV_LOG10F_SOURCE_INV_075);
+  float poly0 = rvv_f64_to_f32_dynamic (RVV_LOG10F_SOURCE_POLY0_D);
+  float poly1 = rvv_f64_to_f32_dynamic (RVV_LOG10F_SOURCE_POLY1_D);
+  float poly2 = rvv_f64_to_f32_dynamic (RVV_LOG10F_SOURCE_POLY2_D);
+  (void) rvv_f64_to_f32_dynamic (RVV_LOG10F_SOURCE_LOG10_2_HI);
+  (void) rvv_f64_to_f32_dynamic (RVV_LOG10F_SOURCE_LOG10_2_LO);
+  (void) rvv_f64_to_f32_dynamic (RVV_LOG10F_SOURCE_TWO_LOG10_E_HI);
+  (void) rvv_f64_to_f32_dynamic (RVV_LOG10F_SOURCE_TWO_LOG10_E_LO);
+  return RVV_LIBMVEC_IMPL_NAME (log10f_finite_with_coefficients, LMUL)
+    (d, poly0, poly1, poly2, vlen);
+}
+#  undef RVV_F32_LOG10_SOURCE_THIS_LMUL
 # endif
 #endif
