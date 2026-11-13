@@ -56,7 +56,9 @@ libmvec-float-funcs-bare = \
   logp1f \
   log1pf \
 
-libmvec-float-funcs-with-data =
+libmvec-float-funcs-with-data = \
+  powf \
+
 libmvec-double-funcs-bare = \
   acos \
   acosh \
@@ -214,6 +216,7 @@ libmvec-float-bench-funcs = \
   log10p1f \
   logp1f \
   log1pf \
+  powf \
 
 bench-libmvec-double = \
   $(addprefix double-, $(libmvec-double-bench-funcs)) \

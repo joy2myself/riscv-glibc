@@ -170,11 +170,15 @@ static const uint64_t class_finite_pos = 0x60;
 #undef MAKE_VBOOL
 #undef MAKE_REINTERPRET
 #undef VFLOAT
+#undef VFLOAT_F
 #undef INT
 #undef VINT
+#undef VINT_F
 #undef UINT
 #undef VUINT
+#undef VUINT_F
 #undef VBOOL
+#undef VBOOL_F
 #undef F_AS_I
 #undef F_AS_I_F
 #undef F_AS_U
@@ -201,6 +205,8 @@ static const uint64_t class_finite_pos = 0x60;
 #undef fp_negOne_f
 #undef fp_sNaN_f
 #undef fp_qNaN_f
+#undef VGATHER_F64
+#undef VGATHER_U64
 #undef RVV_F32_WIDE_LMUL
 #undef RVV_F32_WIDE_D
 #undef RVV_F32_WIDE_U
@@ -297,11 +303,15 @@ static const scalar_t fp_posInf = __builtin_inff ();
   __PASTE5 (__riscv_vreinterpret_v_, A, __PASTE4 (BIT_WIDTH, m, LMUL, _), B,  \
             __PASTE3 (BIT_WIDTH, m, LMUL))
 #define VFLOAT MAKE_VTYPE (vfloat)
+#define VFLOAT_F VFLOAT
 #define INT MAKE_TYPE (int)
 #define VINT MAKE_VTYPE (vint)
+#define VINT_F VINT
 #define UINT MAKE_TYPE (uint)
 #define VUINT MAKE_VTYPE (vuint)
+#define VUINT_F VUINT
 #define VBOOL MAKE_VBOOL (vbool)
+#define VBOOL_F VBOOL
 
 #define F_AS_I MAKE_REINTERPRET (f, i)
 #define F_AS_U MAKE_REINTERPRET (f, u)
@@ -339,6 +349,12 @@ static const scalar_t fp_posInf = __builtin_inff ();
 # else
 #  define RVV_F32_WIDE_LMUL 8
 # endif
+/* Widened loads use 32-bit byte offsets for floating data, and 64-bit
+   byte offsets for integer data.  No widened register group exists at m8.  */
+# define VGATHER_F64 \
+  __PASTE2 (__riscv_vluxei32_v_f64m, RVV_F32_WIDE_LMUL)
+# define VGATHER_U64 \
+  __PASTE2 (__riscv_vluxei64_v_u64m, RVV_F32_WIDE_LMUL)
 # define RVV_F32_WIDE_D __PASTE3 (vfloat64m, RVV_F32_WIDE_LMUL, _t)
 # define RVV_F32_WIDE_U __PASTE3 (vuint64m, RVV_F32_WIDE_LMUL, _t)
 # define RVV_F32_WIDE_I __PASTE3 (vint64m, RVV_F32_WIDE_LMUL, _t)
