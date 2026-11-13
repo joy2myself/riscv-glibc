@@ -117,6 +117,7 @@ static const scalar_t fp_negInf = -__builtin_inf ();
 static const scalar_t fp_negZero = -0.;
 static const scalar_t fp_posZero = 0.0;
 static const scalar_t fp_posOne = 0x1.0p0;
+static const scalar_t fp_posHalf = 0x1.0p-1;
 static const scalar_t fp_posInf = __builtin_inf ();
 # endif
 #elif (BIT_WIDTH == 32)
@@ -130,6 +131,7 @@ static const scalar_t fp_negInf = -__builtin_inff ();
 static const scalar_t fp_negZero = -0.f;
 static const scalar_t fp_posZero = 0.0f;
 static const scalar_t fp_posOne = 0x1.0p0f;
+static const scalar_t fp_posHalf = 0x1.0p-1f;
 static const scalar_t fp_posInf = __builtin_inff ();
 # endif
 #else
@@ -197,6 +199,7 @@ static const scalar_t fp_posInf = __builtin_inff ();
 #define PIBY2_MID 0x1.1a62633145c07p-54
 #define PIBY2_LO -0x1.f1976b7ed8fbcp-110
 #define RVV_PI_HI_D 0x1.921fb54442d18p+1
+#define RVV_PI_MID_D 0x1.1a62633145c07p-53
 #define RVV_PI_Q60 0x3243f6a8885a308dLL
 #define RVV_PIBY2_Q60 0x1921fb54442d1847LL
 #define RVV_PIBY2_Q61 0x3243f6a8885a308dLL
