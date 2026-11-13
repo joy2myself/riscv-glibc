@@ -127,6 +127,7 @@ PRECISION_TABLE = {
 Variant = Dict[str, Union[str, int]]
 
 FUNC_CONFIGS: Dict[str, Dict[str, object]] = {
+    "erfinv": {"scalar_impl": None},
 }
 
 

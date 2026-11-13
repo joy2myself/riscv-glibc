@@ -358,6 +358,7 @@ static const scalar_t fp_posInf = __builtin_inff ();
 #define RVV_Q63_SCALE_D 0x1.0p63
 #define RVV_Q60_SCALE_D 0x1.0p-60
 #define RVV_ERFC_MIN_CLIP_D 0x1.0p-60
+#define RVV_Q63_INV_SCALE_D 0x1.0p-63
 #define RVV_ERFC_EXP_P_RIGHT_BASE_I 0x1acc4c50c4
 #define RVV_ERFC_EXP_P_LEFT_BASE_I 0x888888889fe9c4
 #define RVV_ERFC_EXP_P_RIGHT0_I 0x16c16c185646e2LL
@@ -370,6 +371,61 @@ static const scalar_t fp_posInf = __builtin_inff ();
 #define RVV_ERFC_EXP_P_LEFT2_I 0x2000000000001659LL
 #define RVV_ERFC_EXP_P_LEFT3_I 0xaaaaaaaaaaa201bLL
 #define RVV_ERFC_EXP_P_LEFT4_I 0x2aaaaaaaaa03367LL
+#define RVV_ERFINV_P_LEFT0_I -0x48dbe9f5b3eabaaLL
+#define RVV_ERFINV_P_LEFT1_I -0xb35279f1a626ae5LL
+#define RVV_ERFINV_P_LEFT2_I 0x33789911873d184aLL
+#define RVV_ERFINV_P_LEFT3_I -0x1bf9138fc77c0fbfLL
+#define RVV_ERFINV_P_LEFT4_I -0x2d4ec43bc48403d4LL
+#define RVV_ERFINV_P_LEFT5_I 0x2d61deb53842cca1LL
+#define RVV_ERFINV_P_LEFT6_I 0x23324eca6b3ff02LL
+#define RVV_ERFINV_P_LEFT7_I -0xd4ec1d31542c4fcLL
+#define RVV_ERFINV_P_LEFT8_I 0x2ecf3c60308b0f2LL
+#define RVV_ERFINV_P_LEFT9_I 0x7c917b3378071eLL
+#define RVV_ERFINV_P_LEFT10_I -0x1e09b597f226caLL
+#define RVV_ERFINV_Q_LEFT0_I -0x52366e5b14c0970LL
+#define RVV_ERFINV_Q_LEFT1_I -0xca57e95abcc599bLL
+#define RVV_ERFINV_Q_LEFT2_I 0x3b6c91ec67f5759cLL
+#define RVV_ERFINV_Q_LEFT3_I -0x1c40d5daa3be22bcLL
+#define RVV_ERFINV_Q_LEFT4_I -0x41f11eb5d837386cLL
+#define RVV_ERFINV_Q_LEFT5_I 0x3c6ce478fcd75c9aLL
+#define RVV_ERFINV_Q_LEFT6_I 0xbb1cd7270cfba1dLL
+#define RVV_ERFINV_Q_LEFT7_I -0x1988a4116498f1afLL
+#define RVV_ERFINV_Q_LEFT8_I 0x44dc3042f103d20LL
+#define RVV_ERFINV_Q_LEFT9_I 0x2390e683d02edf3LL
+#define RVV_ERFINV_Q_LEFT10_I -0x8ec66f2a7e410cLL
+#define RVV_ERFINV_P_RIGHT0_I 0x17a0bb69321dfLL
+#define RVV_ERFINV_P_RIGHT1_I 0x402eb416ae6015LL
+#define RVV_ERFINV_P_RIGHT2_I 0x2973eb18028ce34LL
+#define RVV_ERFINV_P_RIGHT3_I 0x8034a7ece1d5370LL
+#define RVV_ERFINV_P_RIGHT4_I 0xa76c08a74dae273LL
+#define RVV_ERFINV_P_RIGHT5_I 0x11dd3876b83dd078LL
+#define RVV_ERFINV_P_RIGHT6_I 0xfdd7693c3b77653LL
+#define RVV_ERFINV_P_RIGHT7_I 0xb33d66152b3c223LL
+#define RVV_ERFINV_P_RIGHT8_I 0x5a564c28c6a41a9LL
+#define RVV_ERFINV_P_RIGHT9_I 0x1190449fe630213LL
+#define RVV_ERFINV_P_RIGHT10_I -0x659c784274e1LL
+#define RVV_ERFINV_Q_RIGHT0_I 0x17a09aabf9ceeLL
+#define RVV_ERFINV_Q_RIGHT1_I 0x4030b9059ffcadLL
+#define RVV_ERFINV_Q_RIGHT2_I 0x29b26b0d87f7855LL
+#define RVV_ERFINV_Q_RIGHT3_I 0x87572a13d3fa2ddLL
+#define RVV_ERFINV_Q_RIGHT4_I 0xd7a728b5620ac3cLL
+#define RVV_ERFINV_Q_RIGHT5_I 0x1754392b473fd439LL
+#define RVV_ERFINV_Q_RIGHT6_I 0x1791b9a091a816c2LL
+#define RVV_ERFINV_Q_RIGHT7_I 0x167f71db9e13b075LL
+#define RVV_ERFINV_Q_RIGHT8_I 0xcb9f5f3e5e618a4LL
+#define RVV_ERFINV_Q_RIGHT9_I 0x68271fae767c68eLL
+#define RVV_ERFINV_Q_RIGHT10_I 0x13745c4fa224b25LL
+#define RVV_ERFINV_LOG_POLY_RIGHT0_D 0x1.74681ff881228p-14
+#define RVV_ERFINV_LOG_POLY_RIGHT1_D 0x1.39751be23e4a3p-16
+#define RVV_ERFINV_LOG_POLY_RIGHT2_D 0x1.30a893993e73dp-18
+#define RVV_ERFINV_LOG_POLY_LEFT0_D 0x1.999999996ce82p-7
+#define RVV_ERFINV_LOG_POLY_LEFT1_D 0x1.249249501b1adp-9
+#define RVV_ERFINV_LOG_POLY_LEFT2_D 0x1.c71c47e7189f6p-12
+#define RVV_ERFINV_LOG_POLY_LEFT3_D 0x1.55555555555dbp-4
+#define RVV_ERFINV_DELTA_P0_LEFT_D -0x1.ec7dc41c17860p-2
+#define RVV_ERFINV_DELTA_Q0_LEFT_D -0x1.29a0161e99446p-3
+#define RVV_ERFINV_DELTA_P0_RIGHT_D -0x1.d622f4cbe0eeep-2
+#define RVV_ERFINV_DELTA_Q0_RIGHT_D 0x1.f7e7557a34ae6p-2
 #define RVV_LN10_HI_D 0x1.26bb1bbb55516p+1
 #define RVV_LN10_LO_D -0x1.f48ad494ea3e9p-53
 #define RVV_EXP10_X_MAX_D 0x1.36p+8
@@ -1795,6 +1851,58 @@ RVV_LIBMVEC_IMPL_NAME (cdfnorm_erfc_recip_scale, LMUL)
 }
 
 #  undef RVV_CDF_ERFC_HELPERS_THIS_LMUL
+# endif
+#endif
+
+/* Shared double-precision inverse-family helpers, once per LMUL and only
+   on the translation-unit entry's explicit request.  Private tail/EH graphs are
+   separate in each consumer.  */
+#if (BIT_WIDTH == 64) && defined (RVV_NEED_F64_INVERSE_FINITE)
+# if (LMUL == 1)
+#  ifndef RVV_INVERSE_HELPERS_M1
+#   define RVV_INVERSE_HELPERS_M1
+#   define RVV_INVERSE_HELPERS_THIS_LMUL
+#  endif
+# elif (LMUL == 2)
+#  ifndef RVV_INVERSE_HELPERS_M2
+#   define RVV_INVERSE_HELPERS_M2
+#   define RVV_INVERSE_HELPERS_THIS_LMUL
+#  endif
+# elif (LMUL == 4)
+#  ifndef RVV_INVERSE_HELPERS_M4
+#   define RVV_INVERSE_HELPERS_M4
+#   define RVV_INVERSE_HELPERS_THIS_LMUL
+#  endif
+# elif (LMUL == 8)
+#  ifndef RVV_INVERSE_HELPERS_M8
+#   define RVV_INVERSE_HELPERS_M8
+#   define RVV_INVERSE_HELPERS_THIS_LMUL
+#  endif
+# endif
+# ifdef RVV_INVERSE_HELPERS_THIS_LMUL
+static inline void
+RVV_LIBMVEC_IMPL_NAME (inverse_sqrtx, LMUL)
+  (VFLOAT y_hi, VFLOAT y_lo, VFLOAT *w_hi, VFLOAT *w_lo, VINT *t,
+   double t_scale, double t_scale_inv, size_t vlen)
+{
+  *w_hi = __riscv_vfsqrt (y_hi, vlen);
+  *w_lo = __riscv_vfnmsub (*w_hi, *w_hi, y_hi, vlen);
+  *w_lo = __riscv_vfadd (*w_lo, y_lo, vlen);
+  VFLOAT recip = __riscv_vfadd (y_hi, y_hi, vlen);
+  recip = __riscv_vfrec7 (recip, vlen);
+  recip = __riscv_vfmul (recip, *w_hi, vlen);
+  *w_lo = __riscv_vfmul (*w_lo, recip, vlen);
+  VFLOAT t_lo = VFMV_VF (t_scale, vlen);
+  VFLOAT t_hi = __riscv_vfdiv (t_lo, *w_hi, vlen);
+  *t = __riscv_vfcvt_x (t_hi, vlen);
+  t_lo = __riscv_vfnmsac (t_lo, *w_hi, t_hi, vlen);
+  t_lo = __riscv_vfnmsac (t_lo, *w_lo, t_hi, vlen);
+  t_lo = __riscv_vfmul (t_lo, t_hi, vlen);
+  t_lo = __riscv_vfmul (t_lo, t_scale_inv, vlen);
+  *t = __riscv_vadd (*t, __riscv_vfcvt_x (t_lo, vlen), vlen);
+}
+
+#  undef RVV_INVERSE_HELPERS_THIS_LMUL
 # endif
 #endif
 
