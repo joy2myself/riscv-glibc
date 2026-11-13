@@ -24,7 +24,9 @@ libmvec-float-funcs-bare = \
   logf \
 
 libmvec-float-funcs-with-data =
-libmvec-double-funcs-bare =
+libmvec-double-funcs-bare = \
+  acos \
+
 libmvec-double-funcs-with-data = \
   log \
 
@@ -68,6 +70,7 @@ $(common-objpfx)libmvec.mk: $(common-objpfx)config.make \
 # Define libmvec function for benchtests directory.
 libmvec-double-bench-funcs = \
   log \
+  acos \
 
 libmvec-float-bench-funcs = \
   logf \

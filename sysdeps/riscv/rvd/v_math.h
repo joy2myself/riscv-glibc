@@ -63,6 +63,7 @@ static const uint64_t class_negative = 0x7;
 #undef F_AS_U
 #undef I_AS_F
 #undef U_AS_F
+#undef I_AS_U
 #undef U_AS_I
 #undef VMVI_VX
 #undef VFMV_VF
@@ -81,6 +82,7 @@ static const uint64_t class_negative = 0x7;
 typedef double scalar_t;
 static const scalar_t fp_sNaN = __builtin_nans ("");
 static const scalar_t fp_negZero = -0.;
+static const scalar_t fp_posZero = 0.0;
 static const scalar_t fp_posOne = 0x1.0p0;
 # endif
 #elif (BIT_WIDTH == 32)
@@ -91,6 +93,7 @@ static const scalar_t fp_posOne = 0x1.0p0;
 typedef float scalar_t;
 static const scalar_t fp_sNaN = __builtin_nansf ("");
 static const scalar_t fp_negZero = -0.f;
+static const scalar_t fp_posZero = 0.0f;
 static const scalar_t fp_posOne = 0x1.0p0f;
 # endif
 #else
@@ -138,6 +141,7 @@ static const scalar_t fp_posOne = 0x1.0p0f;
 #define F_AS_U MAKE_REINTERPRET (f, u)
 #define I_AS_F MAKE_REINTERPRET (i, f)
 #define U_AS_F MAKE_REINTERPRET (u, f)
+#define I_AS_U MAKE_REINTERPRET (i, u)
 #define U_AS_I MAKE_REINTERPRET (u, i)
 
 #define VMVI_VX MAKE_FUNC (__riscv_vmv_v_x_i)
@@ -145,6 +149,10 @@ static const scalar_t fp_posOne = 0x1.0p0f;
 
 #ifndef RVV_LIBMVEC_TRIG_DOUBLE_HELPERS
 #define RVV_LIBMVEC_TRIG_DOUBLE_HELPERS
+#define PIBY2_HI 0x1.921fb54442d18p+0
+#define PIBY2_MID 0x1.1a62633145c07p-54
+#define RVV_PI_Q60 0x3243f6a8885a308dLL
+#define RVV_PIBY2_Q60 0x1921fb54442d1847LL
 #define RVV_LN2_HI_D 0x1.62e42fefa39efp-1
 #define RVV_LN2_LO_D 0x1.abc9e3b39803fp-56
 
