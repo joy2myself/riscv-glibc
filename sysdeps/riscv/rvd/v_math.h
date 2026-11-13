@@ -109,6 +109,13 @@ static const uint64_t class_finite_pos = 0x60;
 #define RVV_TRIG_NEG_PIBY2_C2_F \
   (-1.9841872589410058936e-09f * 0.5f)
 
+#ifndef RVV_ERFF_CONSTANTS
+# define RVV_ERFF_CONSTANTS
+
+# define RVV_ERFF_TINY_THRESHOLD_F 1e-4f
+
+#endif
+
 /* Reduced-angle sine polynomial shared by sine/cosine and u35 fallback.  */
 #define RVV_TRIG_SIN_POLY0_F 2.6083159809786593541503e-06f
 #define RVV_TRIG_SIN_POLY1_F -0.0001981069071916863322258f
@@ -510,6 +517,24 @@ static const scalar_t fp_posInf = __builtin_inff ();
   while (0)
 
 #endif /* RVV_LIBMVEC_TRIG_DOUBLE_HELPERS */
+
+/* Scalar-plus-float-pair addition with an uncompensated high sum.
+   Keep its correction order distinct from compensated DFADD2.  */
+#ifndef RVV_ERFF_SOURCE_DF_HELPERS
+# define RVV_ERFF_SOURCE_DF_HELPERS
+# define DFADD_VF2_VF_VF2(a, b_hi, b_lo, r_hi, r_lo, vlen)                    \
+  do                                                                          \
+    {                                                                         \
+      VFLOAT _a = (a);                                                        \
+      VFLOAT _b_hi = (b_hi);                                                  \
+      VFLOAT _b_lo = (b_lo);                                                  \
+      VFLOAT _s = VFADD_VV (_a, _b_hi, (vlen));                               \
+      VFLOAT _v = VFSUB_VV (_s, _a, (vlen));                                  \
+      (r_hi) = _s;                                                            \
+      (r_lo) = VFADD_VV (VFSUB_VV (_b_hi, _v, (vlen)), _b_lo, (vlen));        \
+    }                                                                         \
+  while (0)
+#endif
 
 /* The asin U1 polynomial is also used by the acos and pi-scaled
    reductions.  Float and double literals remain distinct to preserve
