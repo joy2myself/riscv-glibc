@@ -410,6 +410,20 @@ static const scalar_t fp_posInf = __builtin_inff ();
     }                                                                         \
   while (0)
 
+#define RVV_DFADD2_VF_VF(x, y, r_hi, r_lo, vlen)                              \
+  do                                                                          \
+    {                                                                         \
+      VFLOAT _x = (x);                                                        \
+      VFLOAT _y = (y);                                                        \
+      VFLOAT _s = VFADD_VV (_x, _y, (vlen));                                  \
+      VFLOAT _v = VFSUB_VV (_s, _x, (vlen));                                  \
+      (r_hi) = _s;                                                            \
+      (r_lo) = VFADD_VV (                                                     \
+          VFSUB_VV (_x, VFSUB_VV (_s, _v, (vlen)), (vlen)),                   \
+          VFSUB_VV (_y, _v, (vlen)), (vlen));                                 \
+    }                                                                         \
+  while (0)
+
 #define RVV_DFADD_VF_VF(x, y, r_hi, r_lo, vlen)                               \
   do                                                                          \
     {                                                                         \

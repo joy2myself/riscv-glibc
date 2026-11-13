@@ -27,6 +27,7 @@ libmvec-float-funcs-bare = \
   asinhf \
   asinpif \
   atanf \
+  atanhf \
 
 libmvec-float-funcs-with-data =
 libmvec-double-funcs-bare = \
@@ -104,6 +105,7 @@ libmvec-float-bench-funcs = \
   asinhf \
   asinpif \
   atanf \
+  atanhf \
 
 bench-libmvec-double = \
   $(addprefix double-, $(libmvec-double-bench-funcs)) \
