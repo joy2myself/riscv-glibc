@@ -346,6 +346,17 @@ static const scalar_t fp_posInf = __builtin_inff ();
 #define RVV_LOG2_BY2_HI_D 0x1.62e42fefa4000p-2
 #define RVV_LOG2_BY2_LO_D -0x1.8432a1b0e2634p-44
 
+/* Fixed-point log coefficients shared by lgamma and tgamma.  Both use
+   w = 2(x-1)/(x+1) in Q64 and the same mixed-Q Horner scaling.  */
+#define RVV_GAMMA_LOG_P0_I 0x5555555555555090
+#define RVV_GAMMA_LOG_P1_I 0x666666666686863a
+#define RVV_GAMMA_LOG_P2_I 0x49249248fc99ba4b
+#define RVV_GAMMA_LOG_P3_I 0x71c71ca402e164fa
+#define RVV_GAMMA_LOG_P4_I 0x5d1733e3ae94dde0
+#define RVV_GAMMA_LOG_P5_I 0x4ec8b69784234032
+#define RVV_GAMMA_LOG_P6_I 0x43cc44a056dc3c93
+#define RVV_GAMMA_LOG_P7_I 0x4432439bb76e7d74
+
 #define RVV_ONE_Q60 0x1000000000000000LL
 #define RVV_ONE_OVER_3_D 0x1.5555555555555p-2
 #define RVV_THIRD_Q62 0x1555555555555555LL
