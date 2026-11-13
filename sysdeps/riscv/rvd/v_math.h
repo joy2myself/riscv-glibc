@@ -47,11 +47,14 @@ static const uint64_t class_Inf = 0x81;
 static const uint64_t class_Zero = 0x18;
 static const uint64_t class_posZero = 0x10;
 static const uint64_t class_posDenorm = 0x20;
+static const uint64_t class_Subnormal = 0x24;
 static const uint64_t class_negative = 0x7;
 #define RVV_PI_F 0x1.921fb6p+1f
 #define RVV_PI_LO_F -0x1.777a5cp-24f
 #define RVV_PIBY2_F 0x1.921fb6p+0f
 #define RVV_PIBY2_LO_F -0x1.777a5cp-25f
+#define RVV_PIBY4_F 0x1.921fb6p-1f
+#define RVV_PIBY4_LO_F -0x1.777a5cp-26f
 
 #endif
 

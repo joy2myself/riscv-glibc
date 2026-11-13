@@ -8,6 +8,7 @@ libmvec-sysdep_routines = \
 
 libmvec-source-original-routines = \
   v_f_acosf_original \
+  v_f_asinf_original \
 
 libmvec-sysdep_routines += $(libmvec-source-original-routines)
 libmvec-routines += $(libmvec-sysdep_routines)

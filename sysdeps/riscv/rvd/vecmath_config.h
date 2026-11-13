@@ -185,6 +185,8 @@ extern const struct v_cos_data
   __VCFG_PASTE4 (__riscv_vfadd_vv_f, BIT_WIDTH, m, LMUL)
 #define __MAKE_VFDIV_VV \
   __VCFG_PASTE4 (__riscv_vfdiv_vv_f, BIT_WIDTH, m, LMUL)
+#define __MAKE_VFMUL_VF \
+  __VCFG_PASTE4 (__riscv_vfmul_vf_f, BIT_WIDTH, m, LMUL)
 #define __MAKE_VFMSUB_VV \
   __VCFG_PASTE4 (__riscv_vfmsub_vv_f, BIT_WIDTH, m, LMUL)
 #define __MAKE_VFNMSUB_VV \
@@ -192,6 +194,8 @@ extern const struct v_cos_data
 
 #define VFADD_VV(op1, op2, vlen) \
   __MAKE_VFADD_VV ((op1), (op2), (vlen))
+#define VFMUL_VF(op1, scalar, vlen) \
+  __MAKE_VFMUL_VF ((op1), (scalar), (vlen))
 #define VFDIV_VV(op1, op2, vlen) \
   __MAKE_VFDIV_VV ((op1), (op2), (vlen))
 #define VFMSUB_VV(op1, op2, op3, vlen) \
