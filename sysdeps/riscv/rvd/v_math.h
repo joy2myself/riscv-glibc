@@ -42,6 +42,8 @@
 #define __PASTE4(A, B, C, D) __PASTE4_BASE (A, B, C, D)
 #define __PASTE5_BASE(A, B, C, D, E) A##B##C##D##E
 #define __PASTE5(A, B, C, D, E) __PASTE5_BASE (A, B, C, D, E)
+
+static const uint64_t class_sNaN = 0x100;
 static const uint64_t class_NaN = 0x300;
 static const uint64_t class_Inf = 0x81;
 static const uint64_t class_Zero = 0x18;
@@ -55,6 +57,11 @@ static const uint64_t class_negative = 0x7;
 #define RVV_PIBY2_LO_F -0x1.777a5cp-25f
 #define RVV_PIBY4_F 0x1.921fb6p-1f
 #define RVV_PIBY4_LO_F -0x1.777a5cp-26f
+
+/* Shared constants for the source-original single-precision vilogbk graph.  */
+#define RVV_F32_EXPONENT_MASK 0xffu
+#define RVV_F32_EXPONENT_BIAS 0x7f
+#define RVV_F32_EXPONENT_SCALED_BIAS (64 + 0x7f)
 
 #endif
 
@@ -80,6 +87,8 @@ static const uint64_t class_negative = 0x7;
 #undef VFMV_VF
 #undef EXP_BIAS
 #undef MAN_LEN
+#undef EXP_BIAS_F
+#undef MAN_LEN_F
 
 #define MAKE_VTYPE(A) __PASTE3 (A, BIT_WIDTH, __PASTE3 (m, LMUL, _t))
 #define MAKE_TYPE(A) __PASTE3 (A, BIT_WIDTH, _t)
@@ -95,6 +104,7 @@ static const scalar_t fp_sNaN = __builtin_nans ("");
 static const scalar_t fp_negZero = -0.;
 static const scalar_t fp_posZero = 0.0;
 static const scalar_t fp_posOne = 0x1.0p0;
+static const scalar_t fp_posInf = __builtin_inf ();
 # endif
 #elif (BIT_WIDTH == 32)
 # define EXP_BIAS 127
@@ -106,10 +116,14 @@ static const scalar_t fp_sNaN = __builtin_nansf ("");
 static const scalar_t fp_negZero = -0.f;
 static const scalar_t fp_posZero = 0.0f;
 static const scalar_t fp_posOne = 0x1.0p0f;
+static const scalar_t fp_posInf = __builtin_inff ();
 # endif
 #else
 # error "requested BIT_WIDTH unsupported"
 #endif
+
+#define EXP_BIAS_F EXP_BIAS
+#define MAN_LEN_F MAN_LEN
 
 /* For MAKE_VBOOL, the value is BIT_WIDTH/LMUL for the current element size. */
 #if (BIT_WIDTH == 64)
@@ -188,12 +202,22 @@ static const scalar_t fp_posOne = 0x1.0p0f;
 #define RVV_COSPI_POLY_LEFT_OUTER_B -0x1.5555555555548p-3
 #define RVV_COSPI_POLY_LEFT_INNER_A -0x1.6c16c16c1450cp-10
 #define RVV_COSPI_POLY_LEFT_INNER_B 0x1.111111110f730p-7
+#define RVV_SQRT_FLT_MAX_F 1.8446743e19f
+/* Exact power-of-two normalization preserves the matching exponent bias.  */
+#define RVV_F32_NORMALIZE_SCALE_F 0x1.0p64f
+#define RVV_F32_NORMALIZE_THRESHOLD_F 0x1.0p-64f
 
 #define RVV_LN2_HI_F 0.69314718246459960938f
 #define RVV_LN2_LO_F -1.904654323148236017e-09f
 #define RVV_LOG_U1_POLY0_F 0.3027294874e+0f
 #define RVV_LOG_U1_POLY1_F 0.3996108174e+0f
 #define RVV_LOG_U1_POLY2_F 0.6666694880e+0f
+
+/* Shared log-pair polynomial in the squared atanh variable.  */
+#define RVV_LOGK2F_POLY0_F 0.2392828464508056640625f
+#define RVV_LOGK2F_POLY1_F 0.28518211841583251953125f
+#define RVV_LOGK2F_POLY2_F 0.400005877017974853515625f
+#define RVV_LOGK2F_POLY3_F 0.666666686534881591796875f
 
 /* The 2^500 * (2/pi) table is owned by v_d_cos_data.c.  */
 
@@ -350,6 +374,17 @@ static const scalar_t fp_posOne = 0x1.0p0f;
 #ifndef RVV_F32_DF_HELPERS
 #define RVV_F32_DF_HELPERS
 
+#define RVV_DFNORMALIZE_VF2(a_hi, a_lo, r_hi, r_lo, vlen)                     \
+  do                                                                          \
+    {                                                                         \
+      VFLOAT _a_hi = (a_hi);                                                  \
+      VFLOAT _a_lo = (a_lo);                                                  \
+      VFLOAT _s = VFADD_VV (_a_hi, _a_lo, (vlen));                            \
+      (r_hi) = _s;                                                            \
+      (r_lo) = VFADD_VV (VFSUB_VV (_a_hi, _s, (vlen)), _a_lo, (vlen));        \
+    }                                                                         \
+  while (0)
+
 #define RVV_DFADD_VF_VF(x, y, r_hi, r_lo, vlen)                               \
   do                                                                          \
     {                                                                         \
@@ -377,6 +412,26 @@ static const scalar_t fp_posOne = 0x1.0p0f;
     }                                                                         \
   while (0)
 
+#define RVV_DFADD2_VF2_VF(x_hi, x_lo, y, r_hi, r_lo, vlen)                    \
+  do                                                                          \
+    {                                                                         \
+      VFLOAT _x_hi = (x_hi);                                                  \
+      VFLOAT _x_lo = (x_lo);                                                  \
+      VFLOAT _y = (y);                                                        \
+      VFLOAT _s = VFADD_VV (_x_hi, _y, (vlen));                               \
+      VFLOAT _v = VFSUB_VV (_s, _x_hi, (vlen));                               \
+      VFLOAT _t = VFADD_VV (                                                  \
+          VFSUB_VV (_x_hi, VFSUB_VV (_s, _v, (vlen)), (vlen)),                \
+          VFSUB_VV (_y, _v, (vlen)), (vlen));                                 \
+      (r_hi) = _s;                                                            \
+      (r_lo) = VFADD_VV (_t, _x_lo, (vlen));                                  \
+    }                                                                         \
+  while (0)
+
+#define RVV_DFADD2_VF2_VF_S(x_hi, x_lo, y, r_hi, r_lo, vlen)                  \
+  RVV_DFADD2_VF2_VF ((x_hi), (x_lo), VFMV_VF ((y), (vlen)),                   \
+                     (r_hi), (r_lo), (vlen))
+
 #define RVV_DFADD_VF2_VF2_VF(x_hi, x_lo, y, r_hi, r_lo, vlen)                 \
   do                                                                          \
     {                                                                         \
@@ -387,6 +442,43 @@ static const scalar_t fp_posOne = 0x1.0p0f;
       VFLOAT _t = VFADD_VV (VFSUB_VV (_x_hi, _s, (vlen)), _y, (vlen));        \
       (r_hi) = _s;                                                            \
       (r_lo) = VFADD_VV (_t, _x_lo, (vlen));                                  \
+    }                                                                         \
+  while (0)
+
+#define RVV_DFADD_VF2_VF2(x_hi, x_lo, y_hi, y_lo, r_hi, r_lo,                 \
+                          vlen)                                               \
+  do                                                                          \
+    {                                                                         \
+      VFLOAT _x_hi = (x_hi);                                                  \
+      VFLOAT _x_lo = (x_lo);                                                  \
+      VFLOAT _y_hi = (y_hi);                                                  \
+      VFLOAT _y_lo = (y_lo);                                                  \
+      VFLOAT _s = VFADD_VV (_x_hi, _y_hi, (vlen));                            \
+      VFLOAT _t = VFADD_VV (VFSUB_VV (_x_hi, _s, (vlen)), _y_hi, (vlen));     \
+      _t = VFADD_VV (_t, _x_lo, (vlen));                                      \
+      _t = VFADD_VV (_t, _y_lo, (vlen));                                      \
+      (r_hi) = _s;                                                            \
+      (r_lo) = _t;                                                            \
+    }                                                                         \
+  while (0)
+
+/* Source dfadd2_vf2_vf2_vf2: compensated pair-plus-pair addition.  */
+#define RVV_DFADD2_VF2_VF2(x_hi, x_lo, y_hi, y_lo, r_hi, r_lo,                \
+                           vlen)                                              \
+  do                                                                          \
+    {                                                                         \
+      VFLOAT _x_hi = (x_hi);                                                  \
+      VFLOAT _x_lo = (x_lo);                                                  \
+      VFLOAT _y_hi = (y_hi);                                                  \
+      VFLOAT _y_lo = (y_lo);                                                  \
+      VFLOAT _s = VFADD_VV (_x_hi, _y_hi, (vlen));                            \
+      VFLOAT _v = VFSUB_VV (_s, _x_hi, (vlen));                               \
+      VFLOAT _t = VFADD_VV (                                                  \
+          VFSUB_VV (_x_hi, VFSUB_VV (_s, _v, (vlen)), (vlen)),                \
+          VFSUB_VV (_y_hi, _v, (vlen)), (vlen));                              \
+      VFLOAT _lo = VFADD_VV (_x_lo, _y_lo, (vlen));                           \
+      (r_hi) = _s;                                                            \
+      (r_lo) = VFADD_VV (_t, _lo, (vlen));                                    \
     }                                                                         \
   while (0)
 
@@ -431,6 +523,19 @@ static const scalar_t fp_posOne = 0x1.0p0f;
     }                                                                         \
   while (0)
 
+#define RVV_DFMUL_VF2_VF(x_hi, x_lo, y, r_hi, r_lo, vlen)                     \
+  do                                                                          \
+    {                                                                         \
+      VFLOAT _x_hi = (x_hi);                                                  \
+      VFLOAT _x_lo = (x_lo);                                                  \
+      VFLOAT _y = (y);                                                        \
+      VFLOAT _s = VFMUL_VV (_x_hi, _y, (vlen));                               \
+      (r_hi) = _s;                                                            \
+      (r_lo) = VFMADD_VV (_x_lo, _y, VFMSUB_VV (_x_hi, _y, _s, (vlen)),       \
+                          (vlen));                                            \
+    }                                                                         \
+  while (0)
+
 #define RVV_DFMUL_VF2_VF2(x_hi, x_lo, y_hi, y_lo, r_hi, r_lo,                 \
                           vlen)                                               \
   do                                                                          \
@@ -460,4 +565,352 @@ static const scalar_t fp_posOne = 0x1.0p0f;
     }                                                                         \
   while (0)
 
+#define RVV_DFDIV_VF2_VF2(n_hi, n_lo, d_hi, d_lo, r_hi, r_lo,                 \
+                          vlen)                                               \
+  do                                                                          \
+    {                                                                         \
+      VFLOAT _n_hi = (n_hi);                                                  \
+      VFLOAT _n_lo = (n_lo);                                                  \
+      VFLOAT _d_hi = (d_hi);                                                  \
+      VFLOAT _d_lo = (d_lo);                                                  \
+      VFLOAT _t = VFDIV_VV (VFMV_VF (1.0f, (vlen)), _d_hi, (vlen));           \
+      VFLOAT _s = VFMUL_VV (_n_hi, _t, (vlen));                               \
+      VFLOAT _u = VFMSUB_VV (_t, _n_hi, _s, (vlen));                          \
+      VFLOAT _v = VFNMSUB_VV (_d_hi, _t, VFMV_VF (1.0f, (vlen)), (vlen));     \
+      _v = VFNMSUB_VV (_d_lo, _t, _v, (vlen));                                \
+      VFLOAT _nlo_t = VFMADD_VV (_n_lo, _t, _u, (vlen));                      \
+      (r_hi) = _s;                                                            \
+      (r_lo) = VFMADD_VV (_s, _v, _nlo_t, (vlen));                            \
+    }                                                                         \
+  while (0)
+
+#define RVV_DFSQU_VF2(x_hi, x_lo, r_hi, r_lo, vlen)                           \
+  do                                                                          \
+    {                                                                         \
+      VFLOAT _x_hi = (x_hi);                                                  \
+      VFLOAT _x_lo = (x_lo);                                                  \
+      VFLOAT _s = VFMUL_VV (_x_hi, _x_hi, (vlen));                            \
+      (r_hi) = _s;                                                            \
+      (r_lo) = VFMADD_VV (VFADD_VV (_x_hi, _x_hi, (vlen)), _x_lo,             \
+                          VFMSUB_VV (_x_hi, _x_hi, _s, (vlen)), (vlen));      \
+    }                                                                         \
+  while (0)
+
+/* Source dfsqrt_vf2_vf2 in common/df.h.  The pinned RVV source does not
+   define ENABLE_RECSQRT_SP, so this is the source's sqrt/reciprocal branch:
+   sqrt(high+low), square it as a source DF pair, add it to the input pair,
+   multiply by the source DF reciprocal, then scale by one half.  */
+#define RVV_DFSQRT_VF2_VF2(d_hi, d_lo, r_hi, r_lo, vlen)                      \
+  do                                                                          \
+    {                                                                         \
+      VFLOAT _d_hi = (d_hi);                                                  \
+      VFLOAT _d_lo = (d_lo);                                                  \
+      VFLOAT _t = __riscv_vfsqrt (VFADD_VV (_d_hi, _d_lo, (vlen)), (vlen));   \
+      VFLOAT _tsq_hi, _tsq_lo;                                                \
+      RVV_DFMUL_VF_VF (_t, _t, _tsq_hi, _tsq_lo, (vlen));                     \
+      VFLOAT _sum_hi, _sum_lo;                                                \
+      RVV_DFADD2_VF2_VF2                                                      \
+        (_d_hi, _d_lo, _tsq_hi, _tsq_lo, _sum_hi, _sum_lo, (vlen));           \
+      VFLOAT _rec_hi, _rec_lo;                                                \
+      RVV_DFREC_VF2_VF (_t, _rec_hi, _rec_lo, (vlen));                        \
+      VFLOAT _root_hi, _root_lo;                                              \
+      RVV_DFMUL_VF2_VF2                                                       \
+        (_sum_hi, _sum_lo, _rec_hi, _rec_lo, _root_hi, _root_lo, (vlen));     \
+      RVV_DFSCALE_VF2_VF                                                      \
+        (_root_hi, _root_lo, VFMV_VF (0.5f, (vlen)),                          \
+         (r_hi), (r_lo), (vlen));                                             \
+    }                                                                         \
+  while (0)
+
 #endif /* RVV_F32_DF_HELPERS */
+
+/* Shared source-shaped binary32 components.  Entry translation units declare
+   the requests once for all LMUL instances.  Resolve transitive mathematical
+   dependencies on each inclusion, then instantiate each helper once per
+   LMUL; repeated fallback includes must not redefine the same functions.  */
+#if defined (RVV_NEED_F32_LOG) || defined (RVV_NEED_F32_GAMMA)
+# define RVV_F32_LOAD_LOG 1
+#else
+# define RVV_F32_LOAD_LOG 0
+#endif
+#ifdef RVV_NEED_F32_EXP
+# define RVV_F32_LOAD_EXP 1
+#else
+# define RVV_F32_LOAD_EXP 0
+#endif
+
+#if (BIT_WIDTH == 32) \
+  && (defined (RVV_NEED_F32_POWER_OF_TWO) \
+      || defined (RVV_NEED_F32_SCALE_TWO_STEPS) \
+      || defined (RVV_NEED_CLEAN_F32_HYPERBOLIC_EXP) \
+      || RVV_F32_LOAD_LOG || RVV_F32_LOAD_EXP)
+# if (LMUL == 1)
+#  ifndef RVV_F32_POWER_OF_TWO_HELPERS_M1
+#   define RVV_F32_POWER_OF_TWO_HELPERS_M1
+#   define RVV_F32_POWER_OF_TWO_HELPERS_THIS_LMUL
+#  endif
+# elif (LMUL == 2)
+#  ifndef RVV_F32_POWER_OF_TWO_HELPERS_M2
+#   define RVV_F32_POWER_OF_TWO_HELPERS_M2
+#   define RVV_F32_POWER_OF_TWO_HELPERS_THIS_LMUL
+#  endif
+# elif (LMUL == 4)
+#  ifndef RVV_F32_POWER_OF_TWO_HELPERS_M4
+#   define RVV_F32_POWER_OF_TWO_HELPERS_M4
+#   define RVV_F32_POWER_OF_TWO_HELPERS_THIS_LMUL
+#  endif
+# elif (LMUL == 8)
+#  ifndef RVV_F32_POWER_OF_TWO_HELPERS_M8
+#   define RVV_F32_POWER_OF_TWO_HELPERS_M8
+#   define RVV_F32_POWER_OF_TWO_HELPERS_THIS_LMUL
+#  endif
+# endif
+# ifdef RVV_F32_POWER_OF_TWO_HELPERS_THIS_LMUL
+static inline VFLOAT
+RVV_LIBMVEC_IMPL_NAME (sleef_f32_power_of_two, LMUL) (VINT q, size_t vlen)
+{
+  VINT biased = __riscv_vadd (q, EXP_BIAS_F, vlen);
+  return I_AS_F (__riscv_vsll (biased, MAN_LEN_F, vlen));
+}
+#  undef RVV_F32_POWER_OF_TWO_HELPERS_THIS_LMUL
+# endif
+#endif
+
+#if (BIT_WIDTH == 32) && (defined (RVV_NEED_F32_EXPONENT) || RVV_F32_LOAD_LOG)
+# if (LMUL == 1)
+#  ifndef RVV_F32_EXPONENT_HELPERS_M1
+#   define RVV_F32_EXPONENT_HELPERS_M1
+#   define RVV_F32_EXPONENT_HELPERS_THIS_LMUL
+#  endif
+# elif (LMUL == 2)
+#  ifndef RVV_F32_EXPONENT_HELPERS_M2
+#   define RVV_F32_EXPONENT_HELPERS_M2
+#   define RVV_F32_EXPONENT_HELPERS_THIS_LMUL
+#  endif
+# elif (LMUL == 4)
+#  ifndef RVV_F32_EXPONENT_HELPERS_M4
+#   define RVV_F32_EXPONENT_HELPERS_M4
+#   define RVV_F32_EXPONENT_HELPERS_THIS_LMUL
+#  endif
+# elif (LMUL == 8)
+#  ifndef RVV_F32_EXPONENT_HELPERS_M8
+#   define RVV_F32_EXPONENT_HELPERS_M8
+#   define RVV_F32_EXPONENT_HELPERS_THIS_LMUL
+#  endif
+# endif
+# ifdef RVV_F32_EXPONENT_HELPERS_THIS_LMUL
+static inline VINT
+RVV_LIBMVEC_IMPL_NAME (sleef_f32_exponent, LMUL)
+  (VFLOAT d, size_t vlen)
+{
+  VBOOL small = __riscv_vmflt
+    (d, RVV_F32_NORMALIZE_THRESHOLD_F, vlen);
+  VFLOAT scaled = VFMUL_VF
+    (d, RVV_F32_NORMALIZE_SCALE_F, vlen);
+  d = VMERGE_VVM_F (d, scaled, small, vlen);
+
+  VUINT q = __riscv_vsrl (F_AS_U (d), MAN_LEN_F, vlen);
+  q = __riscv_vand (q, RVV_F32_EXPONENT_MASK, vlen);
+  VINT bias = VMERGE_VVM_I
+    (VMVI_VX (RVV_F32_EXPONENT_BIAS, vlen),
+     VMVI_VX (RVV_F32_EXPONENT_SCALED_BIAS, vlen), small, vlen);
+  return __riscv_vsub (U_AS_I (q), bias, vlen);
+}
+#  undef RVV_F32_EXPONENT_HELPERS_THIS_LMUL
+# endif
+#endif
+
+#if (BIT_WIDTH == 32) && (RVV_F32_LOAD_LOG)
+# if (LMUL == 1)
+#  ifndef RVV_F32_LOG_HELPERS_M1
+#   define RVV_F32_LOG_HELPERS_M1
+#   define RVV_F32_LOG_HELPERS_THIS_LMUL
+#  endif
+# elif (LMUL == 2)
+#  ifndef RVV_F32_LOG_HELPERS_M2
+#   define RVV_F32_LOG_HELPERS_M2
+#   define RVV_F32_LOG_HELPERS_THIS_LMUL
+#  endif
+# elif (LMUL == 4)
+#  ifndef RVV_F32_LOG_HELPERS_M4
+#   define RVV_F32_LOG_HELPERS_M4
+#   define RVV_F32_LOG_HELPERS_THIS_LMUL
+#  endif
+# elif (LMUL == 8)
+#  ifndef RVV_F32_LOG_HELPERS_M8
+#   define RVV_F32_LOG_HELPERS_M8
+#   define RVV_F32_LOG_HELPERS_THIS_LMUL
+#  endif
+# endif
+# ifdef RVV_F32_LOG_HELPERS_THIS_LMUL
+static inline void
+RVV_LIBMVEC_IMPL_NAME (sleef_f32_log_pair, LMUL)
+  (VFLOAT d_hi, VFLOAT d_lo, VFLOAT *r_hi, VFLOAT *r_lo, size_t vlen)
+{
+  VFLOAT d_adj = VFMUL_VF (d_hi, 1.0f / 0.75f, vlen);
+  VINT e = RVV_LIBMVEC_IMPL_NAME (sleef_f32_exponent, LMUL) (d_adj, vlen);
+
+  VFLOAT scale
+    = RVV_LIBMVEC_IMPL_NAME (sleef_f32_power_of_two, LMUL) (__riscv_vneg (e, vlen), vlen);
+  VFLOAT m_hi, m_lo;
+  RVV_DFSCALE_VF2_VF (d_hi, d_lo, scale, m_hi, m_lo, vlen);
+
+  VFLOAT num_hi, num_lo;
+  RVV_DFADD2_VF2_VF_S (m_hi, m_lo, -1.0f,
+                       num_hi, num_lo, vlen);
+  VFLOAT den_hi, den_lo;
+  RVV_DFADD2_VF2_VF_S (m_hi, m_lo, 1.0f,
+                       den_hi, den_lo, vlen);
+
+  VFLOAT x_hi, x_lo;
+  RVV_DFDIV_VF2_VF2 (num_hi, num_lo, den_hi, den_lo,
+                     x_hi, x_lo, vlen);
+  VFLOAT x2_hi, x2_lo;
+  RVV_DFSQU_VF2 (x_hi, x_lo, x2_hi, x2_lo, vlen);
+
+  VFLOAT poly = VFMV_VF (RVV_LOGK2F_POLY0_F, vlen);
+  poly = VFMADD_VV
+    (poly, x2_hi, VFMV_VF (RVV_LOGK2F_POLY1_F, vlen), vlen);
+  poly = VFMADD_VV
+    (poly, x2_hi, VFMV_VF (RVV_LOGK2F_POLY2_F, vlen), vlen);
+  poly = VFMADD_VV
+    (poly, x2_hi, VFMV_VF (RVV_LOGK2F_POLY3_F, vlen), vlen);
+
+  VFLOAT e_f = __riscv_vfcvt_f (e, vlen);
+  VFLOAT log2_hi, log2_lo;
+  RVV_DFMUL_VF2_VF
+    (VFMV_VF (RVV_LN2_HI_F, vlen),
+     VFMV_VF (RVV_LN2_LO_F, vlen), e_f,
+     log2_hi, log2_lo, vlen);
+
+  VFLOAT two_x_hi, two_x_lo;
+  RVV_DFSCALE_VF2_VF
+    (x_hi, x_lo, VFMV_VF (2.0f, vlen), two_x_hi, two_x_lo, vlen);
+  RVV_DFADD_VF2_VF2
+    (log2_hi, log2_lo, two_x_hi, two_x_lo, log2_hi, log2_lo, vlen);
+
+  VFLOAT x2x_hi, x2x_lo;
+  RVV_DFMUL_VF2_VF2
+    (x2_hi, x2_lo, x_hi, x_lo, x2x_hi, x2x_lo, vlen);
+  VFLOAT tail_hi, tail_lo;
+  RVV_DFMUL_VF2_VF
+    (x2x_hi, x2x_lo, poly, tail_hi, tail_lo, vlen);
+  RVV_DFADD_VF2_VF2
+    (log2_hi, log2_lo, tail_hi, tail_lo, *r_hi, *r_lo, vlen);
+}
+#  undef RVV_F32_LOG_HELPERS_THIS_LMUL
+# endif
+#endif
+
+#undef RVV_F32_LOAD_LOG
+#undef RVV_F32_LOAD_EXP
+
+/* Float-float by float product shared by the clean helper families.  */
+#ifndef RVV_DFMUL_VF2_VF2_VF_HELPER
+# define RVV_DFMUL_VF2_VF2_VF_HELPER
+
+# define DFMUL_VF2_VF2_VF(a_hi, a_lo, b, r_hi, r_lo, vlen)                    \
+  do                                                                          \
+    {                                                                         \
+      VFLOAT _a_hi = (a_hi);                                                  \
+      VFLOAT _a_lo = (a_lo);                                                  \
+      VFLOAT _b = (b);                                                        \
+      VFLOAT _s = VFMUL_VV (_a_hi, _b, (vlen));                               \
+      VFLOAT _t = VFMSUB_VV (_a_hi, _b, _s, (vlen));                          \
+      _t = VFMACC_VV (_t, _a_lo, _b, (vlen));                                 \
+      (r_hi) = _s;                                                            \
+      (r_lo) = _t;                                                            \
+    }                                                                         \
+  while (0)
+
+#endif
+
+/* Unmasked float-pair primitives shared by the clean float routines.  Keep
+   these operation graphs distinct from source primitives where they differ.  */
+#ifndef RVV_CLEAN_F32_DF_HELPERS
+# define RVV_CLEAN_F32_DF_HELPERS
+
+# define DFADD2_VF2_VF_S(a_hi, a_lo, b, r_hi, r_lo, vlen)                     \
+  do                                                                          \
+    {                                                                         \
+      VFLOAT _a_hi = (a_hi);                                                  \
+      VFLOAT _a_lo = (a_lo);                                                  \
+      VFLOAT _s = VFADD_VV (_a_hi, VFMV_VF ((b), (vlen)), (vlen));            \
+      VFLOAT _v = VFSUB_VV (_s, _a_hi, (vlen));                               \
+      (r_hi) = _s;                                                            \
+      (r_lo) = VFADD_VV (                                                     \
+          VFADD_VV (VFSUB_VV (_a_hi, VFSUB_VV (_s, _v, (vlen)), (vlen)),      \
+                     VFRSUB_VF (_v, (b), (vlen)), (vlen)),                    \
+          _a_lo, (vlen));                                                     \
+    }                                                                         \
+  while (0)
+
+# define DFADD_VF2_VF2_VF2(a_hi, a_lo, b_hi, b_lo, r_hi, r_lo, vlen)          \
+  do                                                                          \
+    {                                                                         \
+      VFLOAT _a_hi = (a_hi);                                                  \
+      VFLOAT _a_lo = (a_lo);                                                  \
+      VFLOAT _b_hi = (b_hi);                                                  \
+      VFLOAT _b_lo = (b_lo);                                                  \
+      VFLOAT _s = VFADD_VV (_a_hi, _b_hi, (vlen));                            \
+      (r_hi) = _s;                                                            \
+      (r_lo) = VFADD_VV (                                                     \
+          VFADD_VV (VFSUB_VV (_a_hi, _s, (vlen)), _b_hi, (vlen)),             \
+          VFADD_VV (_a_lo, _b_lo, (vlen)), (vlen));                           \
+    }                                                                         \
+  while (0)
+
+# define DFSQU_VF2_VF2(a_hi, a_lo, r_hi, r_lo, vlen)                          \
+  do                                                                          \
+    {                                                                         \
+      VFLOAT _a_hi = (a_hi);                                                  \
+      VFLOAT _a_lo = (a_lo);                                                  \
+      (r_hi) = VFMUL_VV (_a_hi, _a_hi, (vlen));                               \
+      (r_lo) = VFMSUB_VV (_a_hi, _a_hi, (r_hi), (vlen));                      \
+      (r_lo) = VFMACC_VV ((r_lo), VFADD_VV (_a_hi, _a_hi, (vlen)), _a_lo,     \
+                          (vlen));                                            \
+    }                                                                         \
+  while (0)
+
+# define DFMUL_VF2_VF2_VF2(a_hi, a_lo, b_hi, b_lo, r_hi, r_lo, vlen)          \
+  do                                                                          \
+    {                                                                         \
+      VFLOAT _a_hi = (a_hi);                                                  \
+      VFLOAT _a_lo = (a_lo);                                                  \
+      VFLOAT _b_hi = (b_hi);                                                  \
+      VFLOAT _b_lo = (b_lo);                                                  \
+      VFLOAT _s = VFMUL_VV (_a_hi, _b_hi, (vlen));                            \
+      VFLOAT _t = VFMSUB_VV (_a_hi, _b_hi, _s, (vlen));                       \
+      _t = VFMACC_VV (_t, _a_hi, _b_lo, (vlen));                              \
+      _t = VFMACC_VV (_t, _a_lo, _b_hi, (vlen));                              \
+      (r_hi) = _s;                                                            \
+      (r_lo) = _t;                                                            \
+    }                                                                         \
+  while (0)
+
+# define DFDIV_VF2_VF2_VF2(n_hi, n_lo, d_hi, d_lo, r_hi, r_lo, vlen)          \
+  do                                                                          \
+    {                                                                         \
+      VFLOAT _n_hi = (n_hi);                                                  \
+      VFLOAT _n_lo = (n_lo);                                                  \
+      VFLOAT _d_hi = (d_hi);                                                  \
+      VFLOAT _d_lo = (d_lo);                                                  \
+      VFLOAT _t = VFDIV_VV (VFMV_VF (1.0f, (vlen)), _d_hi, (vlen));           \
+      VFLOAT _s = VFMUL_VV (_n_hi, _t, (vlen));                               \
+      VFLOAT _u = VFNMSUB_VV (_s, _d_hi, _n_hi, (vlen));                      \
+      _u = VFNMSAC_VV (_u, _s, _d_lo, (vlen));                                \
+      _u = VFADD_VV (_u, _n_lo, (vlen));                                      \
+      (r_hi) = _s;                                                            \
+      (r_lo) = VFMUL_VV (_u, _t, (vlen));                                     \
+    }                                                                         \
+  while (0)
+
+# define DFSCALE_VF2_VF2_S(a_hi, a_lo, s, r_hi, r_lo, vlen)                   \
+  do                                                                          \
+    {                                                                         \
+      (r_hi) = VFMUL_VF ((a_hi), (s), (vlen));                                \
+      (r_lo) = VFMUL_VF ((a_lo), (s), (vlen));                                \
+    }                                                                         \
+  while (0)
+
+#endif /* RVV_CLEAN_F32_DF_HELPERS */
