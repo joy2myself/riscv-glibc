@@ -46,11 +46,14 @@
 static const uint64_t class_sNaN = 0x100;
 static const uint64_t class_NaN = 0x300;
 static const uint64_t class_Inf = 0x81;
+static const uint64_t class_negZero = 0x8;
 static const uint64_t class_Zero = 0x18;
 static const uint64_t class_posZero = 0x10;
 static const uint64_t class_posDenorm = 0x20;
 static const uint64_t class_Subnormal = 0x24;
 static const uint64_t class_negative = 0x7;
+static const uint64_t class_finite_neg = 0x6;
+static const uint64_t class_finite_pos = 0x60;
 
 #define RVV_HALF_F 0.5f
 #define RVV_TWO_F 2.0f
@@ -110,6 +113,7 @@ static const uint64_t class_negative = 0x7;
 #  define _V_MATH_SCALAR_64
 typedef double scalar_t;
 static const scalar_t fp_sNaN = __builtin_nans ("");
+static const scalar_t fp_negInf = -__builtin_inf ();
 static const scalar_t fp_negZero = -0.;
 static const scalar_t fp_posZero = 0.0;
 static const scalar_t fp_posOne = 0x1.0p0;
@@ -122,6 +126,7 @@ static const scalar_t fp_posInf = __builtin_inf ();
 #  define _V_MATH_SCALAR_32
 typedef float scalar_t;
 static const scalar_t fp_sNaN = __builtin_nansf ("");
+static const scalar_t fp_negInf = -__builtin_inff ();
 static const scalar_t fp_negZero = -0.f;
 static const scalar_t fp_posZero = 0.0f;
 static const scalar_t fp_posOne = 0x1.0p0f;
@@ -191,6 +196,7 @@ static const scalar_t fp_posInf = __builtin_inff ();
 #define PIBY2_HI 0x1.921fb54442d18p+0
 #define PIBY2_MID 0x1.1a62633145c07p-54
 #define PIBY2_LO -0x1.f1976b7ed8fbcp-110
+#define RVV_PI_HI_D 0x1.921fb54442d18p+1
 #define RVV_PI_Q60 0x3243f6a8885a308dLL
 #define RVV_PIBY2_Q60 0x1921fb54442d1847LL
 #define RVV_PIBY2_Q61 0x3243f6a8885a308dLL
