@@ -49,6 +49,11 @@ class BenchGenerationTest(unittest.TestCase):
             [(1, 2)],
         )
 
+    def test_original_registration(self):
+        registered = set(make_list(RVD / "Makefile", "libmvec-source-original-routines"))
+        present = {p.stem for p in RVD.glob("v_*_original.c")}
+        self.assertEqual(registered, present)
+
     def test_all_benchmarks(self):
         exports = set(re.findall(r"\b(_ZGVr\w+)\s*;", (RVD / "Versions").read_text()))
         generated_exports = set()

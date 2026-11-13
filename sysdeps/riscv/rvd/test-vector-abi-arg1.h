@@ -27,6 +27,12 @@
   LIBMVEC_DECLARE_VARIANT (lmul, simdlen, LIBMVEC_FUNC);
 LIBMVEC_VARIANTS (X)
 #undef X
+#ifdef LIBMVEC_ORIGINAL
+# define X(lmul, simdlen) \
+  LIBMVEC_DECLARE_VARIANT (lmul, simdlen, LIBMVEC_ORIGINAL);
+LIBMVEC_VARIANTS (X)
+# undef X
+#endif
 
 #define LIBMVEC_CALL_VARIANT(lmul, simdlen, fun) \
   do \
@@ -64,6 +70,12 @@ test_vector_abi (void)
 #define X(lmul, simdlen) LIBMVEC_CALL_VARIANT (lmul, simdlen, LIBMVEC_FUNC);
   LIBMVEC_VARIANTS (X)
 #undef X
+#ifdef LIBMVEC_ORIGINAL
+# define X(lmul, simdlen) \
+  LIBMVEC_CALL_VARIANT (lmul, simdlen, LIBMVEC_ORIGINAL);
+  LIBMVEC_VARIANTS (X)
+# undef X
+#endif
   return libmvec_abi_result ();
 }
 

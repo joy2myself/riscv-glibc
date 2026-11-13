@@ -323,6 +323,12 @@ def _build_variants(
     original = Path(__file__).resolve().parent.parent / (
         prefix + func + "_original.c"
     )
+    if original.is_file():
+        variants_list.extend(
+            _make_vector_variants(
+                func + "_original", elem_width, variants, config
+            )
+        )
 
     # A wrong ABI name must fail at generation, not silently survive until
     # a link or a performance run.  Versions is the library's export contract.
