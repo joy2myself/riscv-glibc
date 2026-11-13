@@ -65,6 +65,7 @@ libmvec-double-funcs-bare = \
   erfc \
   exp \
   exp10 \
+  log2 \
 
 libmvec-double-funcs-with-data = \
   log \
@@ -134,6 +135,7 @@ libmvec-double-bench-funcs = \
   exp \
   exp10 \
   exp10m1 \
+  log2 \
 
 libmvec-float-bench-funcs = \
   logf \
