@@ -442,6 +442,7 @@ static const scalar_t fp_posInf = __builtin_inff ();
 #define RVV_F32_NORMALIZE_THRESHOLD_F 0x1.0p-64f
 /* Scaling both ratio operands by 2^24 preserves the quotient.  */
 #define RVV_F32_RATIO_SCALE_F 0x1.0p24f
+#define RVV_LIBMVEC_HYPERBOLIC_TINY_CORRECTION_F 0x1.0p-60f
 #define RVV_COSH_P_EVEN0_D 0x1.555555555555ap-3
 #define RVV_COSH_P_EVEN1_D 0x1.111111110ef6ap-7
 #define RVV_COSH_P_EVEN2_D 0x1.a01a01b32b633p-13
@@ -2099,6 +2100,106 @@ RVV_LIBMVEC_IMPL_NAME (log2f_scale_bits, LMUL)
 # define RVV_ATANF_POLY8_F -0.333332866430282592773438f
 
 # define RVV_ATANF_NORM_PI2_F 0.5f
+#endif
+
+/* Shared clean sinhf/tanhf exp reconstruction.  This complete component
+   depends on VPOW2I above, not the independent source DF exp graph.  Each
+   caller retains its own entry-point EH envelope.  */
+#if (BIT_WIDTH == 32) \
+  && defined (RVV_NEED_CLEAN_F32_HYPERBOLIC_EXP)
+# if (LMUL == 1)
+#  ifndef RVV_LIBMVEC_SINHF_CLEAN_HELPERS_M1
+#   define RVV_LIBMVEC_SINHF_CLEAN_HELPERS_M1
+#   define RVV_LIBMVEC_SINHF_CLEAN_HELPERS_THIS_LMUL
+#  endif
+# elif (LMUL == 2)
+#  ifndef RVV_LIBMVEC_SINHF_CLEAN_HELPERS_M2
+#   define RVV_LIBMVEC_SINHF_CLEAN_HELPERS_M2
+#   define RVV_LIBMVEC_SINHF_CLEAN_HELPERS_THIS_LMUL
+#  endif
+# elif (LMUL == 4)
+#  ifndef RVV_LIBMVEC_SINHF_CLEAN_HELPERS_M4
+#   define RVV_LIBMVEC_SINHF_CLEAN_HELPERS_M4
+#   define RVV_LIBMVEC_SINHF_CLEAN_HELPERS_THIS_LMUL
+#  endif
+# elif (LMUL == 8)
+#  ifndef RVV_LIBMVEC_SINHF_CLEAN_HELPERS_M8
+#   define RVV_LIBMVEC_SINHF_CLEAN_HELPERS_M8
+#   define RVV_LIBMVEC_SINHF_CLEAN_HELPERS_THIS_LMUL
+#  endif
+# endif
+# ifdef RVV_LIBMVEC_SINHF_CLEAN_HELPERS_THIS_LMUL
+static inline VFLOAT
+RVV_LIBMVEC_IMPL_NAME (sinhf_scale_split, LMUL)
+  (VFLOAT d, VINT e, size_t vlen)
+{
+  VINT e_half = __riscv_vsra (e, 1, vlen);
+  VINT e_rest = __riscv_vsub (e, e_half, vlen);
+  VFLOAT p_half = RVV_LIBMVEC_IMPL_NAME (sleef_f32_power_of_two, LMUL) (e_half, vlen);
+  VFLOAT p_rest = RVV_LIBMVEC_IMPL_NAME (sleef_f32_power_of_two, LMUL) (e_rest, vlen);
+  return VFMUL_VV (VFMUL_VV (d, p_half, vlen), p_rest, vlen);
+}
+
+static inline void
+RVV_LIBMVEC_IMPL_NAME (sinhf_exp_pair, LMUL)
+  (VFLOAT d_hi, VFLOAT d_lo, VFLOAT *r_hi, VFLOAT *r_lo, size_t vlen)
+{
+  VFLOAT u = __riscv_vfmul
+    (__riscv_vfadd (d_hi, d_lo, vlen), RVV_LN2_INV_F, vlen);
+  VINT q = RVV_VFCVT_X_F_RNE (u, vlen);
+  VFLOAT q_flt = __riscv_vfcvt_f (q, vlen);
+
+  VFLOAT s_hi, s_lo;
+  VFLOAT tmp = __riscv_vfmul
+    (q_flt, -RVV_LN2_SPLIT_HI_F, vlen);
+  RVV_DFADD2_VF2_VF
+    (d_hi, d_lo, tmp, s_hi, s_lo, vlen);
+
+  tmp = __riscv_vfmul (q_flt, -RVV_LN2_SPLIT_LO_F, vlen);
+  RVV_DFADD2_VF2_VF
+    (s_hi, s_lo, tmp, s_hi, s_lo, vlen);
+
+  u = VFMV_VF (RVV_EXPM1F_POLY0, vlen);
+  u = VFMADD_VV (u, s_hi, VFMV_VF (RVV_EXPM1F_POLY1, vlen), vlen);
+  u = VFMADD_VV (u, s_hi, VFMV_VF (RVV_EXPM1F_POLY2, vlen), vlen);
+  u = VFMADD_VV (u, s_hi, VFMV_VF (RVV_EXPM1F_POLY3, vlen), vlen);
+
+  VFLOAT t_hi, t_lo;
+  RVV_DFMUL_VF2_VF
+    (s_hi, s_lo, u, t_hi, t_lo, vlen);
+  RVV_DFADD2_VF2_VF_S
+    (t_hi, t_lo, RVV_EXPM1F_TAYLOR_C, t_hi, t_lo, vlen);
+
+  VFLOAT tmp_hi, tmp_lo;
+  RVV_DFMUL_VF2_VF2
+    (s_hi, s_lo, t_hi, t_lo, tmp_hi, tmp_lo, vlen);
+  RVV_DFADD2_VF2_VF_S
+    (tmp_hi, tmp_lo, RVV_HALF_F, t_hi, t_lo, vlen);
+
+  VFLOAT s2_hi, s2_lo;
+  RVV_DFSQU_VF2
+    (s_hi, s_lo, s2_hi, s2_lo, vlen);
+  RVV_DFMUL_VF2_VF2
+    (s2_hi, s2_lo, t_hi, t_lo, tmp_hi, tmp_lo, vlen);
+  RVV_DFADD2_VF2_VF2
+    (s_hi, s_lo, tmp_hi, tmp_lo, t_hi, t_lo, vlen);
+
+  RVV_DFADD_VF_VF2
+    (VFMV_VF (1.0f, vlen), t_hi, t_lo, t_hi, t_lo, vlen);
+
+  t_hi = RVV_LIBMVEC_IMPL_NAME (sinhf_scale_split, LMUL) (t_hi, q, vlen);
+  t_lo = RVV_LIBMVEC_IMPL_NAME (sinhf_scale_split, LMUL) (t_lo, q, vlen);
+
+  VBOOL underflow = __riscv_vmflt
+    (d_hi, RVV_EXPF_MIN_INPUT_F, vlen);
+  t_hi = __riscv_vfmerge (t_hi, fp_posZero_f, underflow, vlen);
+  t_lo = __riscv_vfmerge (t_lo, fp_posZero_f, underflow, vlen);
+
+  *r_hi = t_hi;
+  *r_lo = t_lo;
+}
+#  undef RVV_LIBMVEC_SINHF_CLEAN_HELPERS_THIS_LMUL
+# endif
 #endif
 
 /* Exact small binary32 operations shared by clean and source kernels.  */
