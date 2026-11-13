@@ -105,6 +105,7 @@ libmvec-double-funcs-bare = \
   log1p \
   sinh \
   tanh \
+  tanpi \
   sinpi \
   sqrt \
 
@@ -161,6 +162,7 @@ libmvec-double-bench-funcs = \
   sin \
   tan \
   tanh \
+  tanpi \
   acospi \
   cos \
   asin \

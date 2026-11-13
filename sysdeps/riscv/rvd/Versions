@@ -286,6 +286,17 @@ libmvec {
     _ZGVr8N8v_tanh;
     _ZGVr8N16v_tanh;
     _ZGVr8N32v_tanh;
+    _ZGVr1N2v_tanpi;
+    _ZGVr1N4v_tanpi;
+    _ZGVr2N2v_tanpi;
+    _ZGVr2N4v_tanpi;
+    _ZGVr2N8v_tanpi;
+    _ZGVr4N4v_tanpi;
+    _ZGVr4N8v_tanpi;
+    _ZGVr4N16v_tanpi;
+    _ZGVr8N8v_tanpi;
+    _ZGVr8N16v_tanpi;
+    _ZGVr8N32v_tanpi;
     _ZGVr1N2v_sinh;
     _ZGVr1N4v_sinh;
     _ZGVr2N2v_sinh;
