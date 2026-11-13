@@ -225,6 +225,7 @@ static const scalar_t fp_posInf = __builtin_inff ();
 #define fp_posOne_f fp_posOne
 #define fp_posZero_f fp_posZero
 #define fp_posInf_f fp_posInf
+#define fp_negInf_f fp_negInf
 #define fp_negZero_f fp_negZero
 #define fp_negOne_f fp_negOne
 #define fp_sNaN_f fp_sNaN
@@ -400,12 +401,23 @@ static const scalar_t fp_posInf = __builtin_inff ();
 #define RVV_EXPM1_POLY_LEFT2_D 0x1.111111110f62ap-7
 
 #define RVV_EXPF_MIN_INPUT_F -104.0f
+#define RVV_LOG_LARGE_INPUT_F 0x1.2ced32p+126f
+#define RVV_LOG_INV_075_F 0x1.555556p0f
 
 #define RVV_LN2_HI_F 0.69314718246459960938f
 #define RVV_LN2_LO_F -1.904654323148236017e-09f
 #define RVV_LOG_U1_POLY0_F 0.3027294874e+0f
 #define RVV_LOG_U1_POLY1_F 0.3996108174e+0f
 #define RVV_LOG_U1_POLY2_F 0.6666694880e+0f
+
+#define RVV_LOG_LARGE_SCALE_F 0x1.0p-4f
+
+#define RVV_LOG2F_SUBNORMAL_EXP_ADJUST 64
+#define RVV_LOG2F_X_HI_F 2.8853900432586669922f
+#define RVV_LOG2F_X_LO_F 3.2734474483568488616e-08f
+#define RVV_LOG2_U1_POLY0_F 0.4374550283e+0f
+#define RVV_LOG2_U1_POLY1_F 0.5764790177e+0f
+#define RVV_LOG2_U1_POLY2_F 0.9618012905120f
 #define RVV_LN10_HI_F 2.3025851249694824219f
 #define RVV_LN10_LO_F -3.1705172516493593157e-08f
 /* log10(2) split used by both exp10f reduction graphs.  */
@@ -1228,6 +1240,55 @@ RVV_LIBMVEC_IMPL_NAME (sleef_f32_exp_pair, LMUL)
 #undef RVV_F32_LOAD_LOG
 #undef RVV_F32_LOAD_EXP
 
+/* Exact exponent-field adapters shared by log2f and log2p1f.  Emit only
+   the requested LMUL; unrelated v_math.h inclusions cannot suppress them.  */
+#if (BIT_WIDTH == 32) \
+    && (defined (RVV_NEED_F32_LOG2_EXPONENT) \
+        || defined (RVV_NEED_F32_LOG2))
+# if LMUL == 1
+#  ifndef RVV_LOG2F_EXPONENT_M1
+#   define RVV_LOG2F_EXPONENT_M1
+#   define RVV_LOG2F_EXPONENT_THIS_LMUL
+#  endif
+# elif LMUL == 2
+#  ifndef RVV_LOG2F_EXPONENT_M2
+#   define RVV_LOG2F_EXPONENT_M2
+#   define RVV_LOG2F_EXPONENT_THIS_LMUL
+#  endif
+# elif LMUL == 4
+#  ifndef RVV_LOG2F_EXPONENT_M4
+#   define RVV_LOG2F_EXPONENT_M4
+#   define RVV_LOG2F_EXPONENT_THIS_LMUL
+#  endif
+# elif LMUL == 8
+#  ifndef RVV_LOG2F_EXPONENT_M8
+#   define RVV_LOG2F_EXPONENT_M8
+#   define RVV_LOG2F_EXPONENT_THIS_LMUL
+#  endif
+# endif
+# ifdef RVV_LOG2F_EXPONENT_THIS_LMUL
+static inline VINT
+RVV_LIBMVEC_IMPL_NAME (log2f_normalized_exponent, LMUL)
+  (VFLOAT d, size_t vlen)
+{
+  /* Extract the unbiased exponent of a normalized float.  */
+  VUINT q = __riscv_vsrl (F_AS_U (d), 23, vlen);
+  q = __riscv_vand (q, 0xff, vlen);
+  return __riscv_vsub (U_AS_I (q), 127, vlen);
+}
+
+static inline VFLOAT
+RVV_LIBMVEC_IMPL_NAME (log2f_scale_bits, LMUL)
+  (VFLOAT d, VINT q, size_t vlen)
+{
+  /* Add q to the exponent field of a normalized float.  */
+  return I_AS_F (__riscv_vadd
+    (F_AS_I (d), __riscv_vsll (q, 23, vlen), vlen));
+}
+#  undef RVV_LOG2F_EXPONENT_THIS_LMUL
+# endif
+#endif
+
 /* Float-float by float product shared by the clean helper families.  */
 #ifndef RVV_DFMUL_VF2_VF2_VF_HELPER
 # define RVV_DFMUL_VF2_VF2_VF_HELPER
@@ -1887,5 +1948,109 @@ RVV_LIBMVEC_IMPL_NAME (sinf_original_reduce_large, LMUL)
 }
 
 #  undef RVV_F32_TRIG_REDUCTION_HELPERS_THIS_LMUL
+# endif
+#endif
+
+/* Ordinary source log2f kernel shared only by the two original entries.
+   Clean log2p1f has its own masked-scale kernel in its skeleton.  */
+#if (BIT_WIDTH == 32) && defined (RVV_NEED_F32_LOG2)
+# if LMUL == 1
+#  ifndef RVV_F32_LOG2_KERNEL_M1
+#   define RVV_F32_LOG2_KERNEL_M1
+#   define RVV_F32_LOG2_KERNEL_THIS_LMUL
+#  endif
+# elif LMUL == 2
+#  ifndef RVV_F32_LOG2_KERNEL_M2
+#   define RVV_F32_LOG2_KERNEL_M2
+#   define RVV_F32_LOG2_KERNEL_THIS_LMUL
+#  endif
+# elif LMUL == 4
+#  ifndef RVV_F32_LOG2_KERNEL_M4
+#   define RVV_F32_LOG2_KERNEL_M4
+#   define RVV_F32_LOG2_KERNEL_THIS_LMUL
+#  endif
+# elif LMUL == 8
+#  ifndef RVV_F32_LOG2_KERNEL_M8
+#   define RVV_F32_LOG2_KERNEL_M8
+#   define RVV_F32_LOG2_KERNEL_THIS_LMUL
+#  endif
+# endif
+# ifdef RVV_F32_LOG2_KERNEL_THIS_LMUL
+/* Shared log2 reduction and late fixups.  */
+static VFLOAT
+RVV_LIBMVEC_IMPL_NAME (log2f_original_kernel, LMUL)
+  (VFLOAT d, size_t vlen)
+{
+  /* Keep the adjusted d operand: late fixups inspect this value.  */
+  VBOOL scaled_input = __riscv_vmflt
+    (d, RVV_FLT_MIN_F, vlen);
+  VFLOAT d_scaled = VFMUL_VF (d, RVV_F32_NORMALIZE_SCALE_F, vlen);
+  d = VMERGE_VVM_F (d, d_scaled, scaled_input, vlen);
+
+  VFLOAT d_adj = VFMUL_VF (d, RVV_LOG_INV_075_F, vlen);
+  VINT e = RVV_LIBMVEC_IMPL_NAME (log2f_normalized_exponent, LMUL) (d_adj, vlen);
+  VFLOAT m = RVV_LIBMVEC_IMPL_NAME (log2f_scale_bits, LMUL)
+    (d, __riscv_vneg (e, vlen), vlen);
+  e = VMERGE_VVM_I
+    (e, __riscv_vsub (e, RVV_LOG2F_SUBNORMAL_EXP_ADJUST, vlen), scaled_input,
+     vlen);
+
+  /* x = (m - 1) / (m + 1), retaining scalar-first compensated sums.  */
+  VFLOAT num_hi, num_lo;
+  VFLOAT den_hi, den_lo;
+  RVV_DFADD2_VF_VF (VFMV_VF (-1.0f, vlen), m,
+                    num_hi, num_lo, vlen);
+  RVV_DFADD2_VF_VF (VFMV_VF (1.0f, vlen), m,
+                    den_hi, den_lo, vlen);
+
+  VFLOAT x_hi, x_lo;
+  RVV_DFDIV_VF2_VF2 (num_hi, num_lo, den_hi, den_lo,
+                     x_hi, x_lo, vlen);
+  VFLOAT x2 = VFMUL_VV (x_hi, x_hi, vlen);
+
+  /* Horner order: t=C0; t=vmla(t,x2,C1); t=vmla(t,x2,C2).
+     With vmla(x,y,z) = z + x*y this is C2 + x2*(C1 + x2*C0).  */
+  VFLOAT t = VFMV_VF (RVV_LOG2_U1_POLY0_F, vlen);
+  t = VFMADD_VV (t, x2,
+                 VFMV_VF (RVV_LOG2_U1_POLY1_F, vlen), vlen);
+  t = VFMADD_VV (t, x2,
+                 VFMV_VF (RVV_LOG2_U1_POLY2_F, vlen), vlen);
+
+  VFLOAT ef = __riscv_vfcvt_f (e, vlen);
+  VFLOAT scale_hi, scale_lo;
+  RVV_DFMUL_VF2_VF2
+     (x_hi, x_lo,
+     VFMV_VF (RVV_LOG2F_X_HI_F, vlen),
+     VFMV_VF (RVV_LOG2F_X_LO_F, vlen),
+     scale_hi, scale_lo, vlen);
+
+  /* Add float(e) before the float-float pair, retaining this association.  */
+  VFLOAT s_hi, s_lo;
+  RVV_DFADD2_VF_VF2 (ef, scale_hi, scale_lo,
+                     s_hi, s_lo, vlen);
+
+  VFLOAT poly_tail = VFMUL_VV
+    (VFMUL_VV (x2, x_hi, vlen), t, vlen);
+  RVV_DFADD2_VF2_VF (s_hi, s_lo, poly_tail,
+                     s_hi, s_lo, vlen);
+  VFLOAT result = VFADD_VV (s_hi, s_lo, vlen);
+
+  /* Late fixup order: +Inf, negative/NaN, then zero.  */
+  VUINT vclass = __riscv_vfclass (d, vlen);
+  VBOOL is_inf, is_nan, is_zero;
+  IDENTIFY_F (vclass, class_posInf, is_inf, vlen);
+  IDENTIFY_F (vclass, class_NaN, is_nan, vlen);
+  VBOOL is_negative = __riscv_vmflt (d, fp_posZero_f, vlen);
+  VBOOL invalid = __riscv_vmor (is_negative, is_nan, vlen);
+  is_zero = __riscv_vmfeq (d, fp_posZero_f, vlen);
+
+  result = VFMERGE_VFM (result, fp_posInf_f, is_inf, vlen);
+  result = VFMERGE_VFM (result, fp_qNaN_f, invalid, vlen);
+  result = VFMERGE_VFM (result, fp_negInf_f, is_zero, vlen);
+
+  return result;
+}
+
+#  undef RVV_F32_LOG2_KERNEL_THIS_LMUL
 # endif
 #endif
