@@ -51,6 +51,15 @@ static const uint64_t class_posZero = 0x10;
 static const uint64_t class_posDenorm = 0x20;
 static const uint64_t class_Subnormal = 0x24;
 static const uint64_t class_negative = 0x7;
+
+#define RVV_HALF_F 0.5f
+#define RVV_TWO_F 2.0f
+
+/* Scalar constants shared by single-precision trigonometric reductions.
+   The exponent-selected rempif table remains indexed data; the values
+   below are compile-time constants.  */
+#define RVV_ONE_OVER_PI_F 0x1.45f306p-2f
+#define RVV_ONE_OVER_PI_LO_F 0x1.b93910p-27f
 #define RVV_PI_F 0x1.921fb6p+1f
 #define RVV_PI_LO_F -0x1.777a5cp-24f
 #define RVV_PIBY2_F 0x1.921fb6p+0f
