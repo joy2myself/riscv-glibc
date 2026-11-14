@@ -109,6 +109,7 @@ libmvec-double-funcs-bare = \
   tanpi \
   sinpi \
   sqrt \
+  cdfnorm \
 
 libmvec-double-funcs-with-data = \
   log \
@@ -179,6 +180,7 @@ libmvec-double-bench-funcs = \
   cbrt \
   sincos \
   sincospi \
+  cdfnorm \
   cospi \
   erf \
   erfc \
