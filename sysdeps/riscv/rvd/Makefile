@@ -14,6 +14,7 @@ libmvec-sysdep_routines += $(libmvec-support-routines)
 libmvec-source-original-routines = \
   v_f_acosf_original \
   v_f_acoshf_original \
+  v_f_acospif_original \
   v_f_asinf_original \
   v_f_asinhf_original \
   v_f_asinpif_original \

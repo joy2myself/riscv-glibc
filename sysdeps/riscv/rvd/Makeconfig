@@ -26,6 +26,7 @@ libmvec-float-funcs-bare = \
   sincospif \
   acosf \
   acoshf \
+  acospif \
   asinf \
   asinhf \
   asinpif \
@@ -216,6 +217,7 @@ libmvec-float-bench-funcs = \
   logf \
   acosf \
   acoshf \
+  acospif \
   asinf \
   asinhf \
   asinpif \
