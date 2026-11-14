@@ -193,6 +193,8 @@ rvv_f64_to_f32_dynamic (double value)
 
 #define VMOR(op1, op2, vlen) \
   __riscv_vmor ((op1), (op2), (vlen))
+#define VMNOT(op1, vlen) \
+  __riscv_vmnot ((op1), (vlen))
 
 #define RVV_VFCVT_X_F_RNE(value, vlen)                                        \
   __VCFG_PASTE5 (__riscv_vfcvt_x_f_v_i, BIT_WIDTH, m, LMUL, _rm)              \
@@ -357,6 +359,8 @@ rvv_f64_to_f32_dynamic (double value)
       (num) = __riscv_vfmul ((num), I_AS_F (_n2), (vlen));                    \
     }                                                                         \
   while (0)
+
+#define FAST_LDEXP_F FAST_LDEXP
 
 /* Define the table for table-driven implementations.  Scalar constants live
    in v_math.h.  */
@@ -531,6 +535,8 @@ extern const struct v_cos_data
   __VCFG_PASTE4 (__riscv_vfnmsac_vv_f, BIT_WIDTH, m, LMUL)
 #define __MAKE_VFNEG_V \
   __VCFG_PASTE4 (__riscv_vfneg_v_f, BIT_WIDTH, m, LMUL)
+#define __MAKE_VFSGNJ_VV \
+  __VCFG_PASTE4 (__riscv_vfsgnj_vv_f, BIT_WIDTH, m, LMUL)
 
 #define VFADD_VV(op1, op2, vlen) \
   __MAKE_VFADD_VV ((op1), (op2), (vlen))
@@ -548,6 +554,8 @@ extern const struct v_cos_data
   __MAKE_VFNMSAC_VV ((op1), (op2), (op3), (vlen))
 #define VFNEG_V(op1, vlen) \
   __MAKE_VFNEG_V ((op1), (vlen))
+#define VFSGNJ_VV(op1, op2, vlen) \
+  __MAKE_VFSGNJ_VV ((op1), (op2), (vlen))
 
 __END_DECLS
 

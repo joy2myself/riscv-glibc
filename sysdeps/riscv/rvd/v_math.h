@@ -51,6 +51,7 @@ static const uint64_t class_Inf = 0x81;
 static const uint64_t class_negZero = 0x8;
 static const uint64_t class_Zero = 0x18;
 static const uint64_t class_posZero = 0x10;
+static const uint64_t class_Denorm = 0x24;
 static const uint64_t class_posDenorm = 0x20;
 static const uint64_t class_Subnormal = 0x24;
 static const uint64_t class_negative = 0x7;

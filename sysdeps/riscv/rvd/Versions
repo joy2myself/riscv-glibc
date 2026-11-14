@@ -1496,5 +1496,27 @@ libmvec {
     _ZGVr8N16vv_powf;
     _ZGVr8N32vv_powf;
     _ZGVr8N64vv_powf;
+    _ZGVr1N4v_tgammaf;
+    _ZGVr1N8v_tgammaf;
+    _ZGVr2N4v_tgammaf;
+    _ZGVr2N8v_tgammaf;
+    _ZGVr2N16v_tgammaf;
+    _ZGVr4N8v_tgammaf;
+    _ZGVr4N16v_tgammaf;
+    _ZGVr4N32v_tgammaf;
+    _ZGVr8N16v_tgammaf;
+    _ZGVr8N32v_tgammaf;
+    _ZGVr8N64v_tgammaf;
+    _ZGVr1N4v_tgammaf_original;
+    _ZGVr1N8v_tgammaf_original;
+    _ZGVr2N4v_tgammaf_original;
+    _ZGVr2N8v_tgammaf_original;
+    _ZGVr2N16v_tgammaf_original;
+    _ZGVr4N8v_tgammaf_original;
+    _ZGVr4N16v_tgammaf_original;
+    _ZGVr4N32v_tgammaf_original;
+    _ZGVr8N16v_tgammaf_original;
+    _ZGVr8N32v_tgammaf_original;
+    _ZGVr8N64v_tgammaf_original;
   }
 }
