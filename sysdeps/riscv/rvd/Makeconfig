@@ -107,6 +107,7 @@ libmvec-double-funcs-bare = \
   sinh \
   tanh \
   tanpi \
+  tgamma \
   sinpi \
   sqrt \
   cdfnorm \
@@ -166,6 +167,7 @@ libmvec-double-bench-funcs = \
   tan \
   tanh \
   tanpi \
+  tgamma \
   acospi \
   cos \
   asin \

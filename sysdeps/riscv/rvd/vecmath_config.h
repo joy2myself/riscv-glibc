@@ -257,6 +257,11 @@ rvv_f64_to_f32_dynamic (double value)
 #define PSTEP_I(coeff_j, x, poly, vlen)                                       \
   __riscv_vsadd (__riscv_vsmul ((poly), (x), 1, (vlen)), (coeff_j), (vlen))
 
+#define PSTEP_I_SLL(coeff_j, x, k, poly, vlen)                                \
+  __riscv_vsadd (                                                             \
+      __riscv_vsll (__riscv_vsmul ((poly), (x), 1, (vlen)), (k), (vlen)),     \
+      (coeff_j), (vlen))
+
 #define PSTEP_I_SRA(coeff_j, x, k, poly, vlen)                                \
   __riscv_vsadd (                                                             \
       __riscv_vsra (__riscv_vsmul ((poly), (x), 1, (vlen)), (k), (vlen)),     \
@@ -493,6 +498,20 @@ extern const struct v_cos_data
       _q = __riscv_vfnmsac (_q, (q_hi), (delta_d), (vlen));                   \
       _q = __riscv_vfadd (_q, (delta_n), (vlen));                             \
       (q_lo) = __riscv_vfmul (_q, __riscv_vfrec7 ((denom), (vlen)), (vlen));  \
+    }                                                                         \
+  while (0)
+
+#define ACC_DIV2_N2D2(numer, delta_n, denom, delta_d, q_hi, q_lo, vlen)       \
+  do                                                                          \
+    {                                                                         \
+      VFLOAT _recip;                                                          \
+      VFLOAT _q;                                                              \
+      _recip = __riscv_vfrdiv ((denom), 0x1.0p0, (vlen));                     \
+      (q_hi) = __riscv_vfmul ((numer), _recip, (vlen));                       \
+      _q = __riscv_vfnmsub ((q_hi), (denom), (numer), (vlen));                \
+      _q = __riscv_vfnmsac (_q, (q_hi), (delta_d), (vlen));                   \
+      _q = __riscv_vfadd (_q, (delta_n), (vlen));                             \
+      (q_lo) = __riscv_vfmul (_q, _recip, (vlen));                            \
     }                                                                         \
   while (0)
 
