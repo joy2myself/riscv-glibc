@@ -30,13 +30,16 @@
 # error "V_MATH_FUNC must be defined for RVV libmvec skeleton"
 #endif
 
-/* The all-finite path retains the unmasked source graph.  Keep its
-   rounding and late selections distinct from the mixed-lane path.  */
+/* Select the source reduction exponent without multiplying by 4/3.
+   For a normalized positive float, adding half the mantissa range advances
+   the exponent exactly when its significand reaches 1.5.  Unlike the
+   floating product, this also works at FLT_MAX without overflow.  */
 static inline VINT
 RVV_LIBMVEC_IMPL_NAME (log1pf_normalized_exponent, LMUL)
   (VFLOAT d, size_t vlen)
 {
-  VUINT q = __riscv_vsrl (F_AS_U (d), MAN_LEN_F, vlen);
+  VUINT q = __riscv_vadd (F_AS_U (d), 0x00400000, vlen);
+  q = __riscv_vsrl (q, MAN_LEN_F, vlen);
   q = __riscv_vand (q, 0xff, vlen);
   return __riscv_vsub (U_AS_I (q), EXP_BIAS_F, vlen);
 }
@@ -54,19 +57,22 @@ static VFLOAT
 RVV_LIBMVEC_IMPL_NAME (log1pf_source_kernel, LMUL)
   (VFLOAT d, size_t vlen)
 {
-  /* SLEEF xlog1pf starts with the rounded dp1 operation.  */
-  VFLOAT dp1 = VFADD_VF (d, 1.0f, vlen);
+  /* Keep fallback lanes out of the discarded log1p reduction: their
+     negative exponent adjustment can otherwise produce an infinite t.  */
+  VBOOL core = __riscv_vmfle (d, RVV_LOG_LARGE_INPUT_F, vlen);
+  VFLOAT core_d = VFMERGE_VFM
+    (d, 0.0f, __riscv_vmnot (core, vlen), vlen);
+  VFLOAT dp1 = VFADD_VF (core_d, 1.0f, vlen);
   VBOOL subnormal = __riscv_vmflt (dp1, RVV_FLT_MIN_F, vlen);
-  dp1 = VMERGE_VVM_F (
-    dp1, VFMUL_VF (dp1, RVV_F32_NORMALIZE_SCALE_F, vlen),
-    subnormal, vlen);
+  VFLOAT dp1_scaled = VFMUL_VF_M
+    (subnormal, dp1, RVV_F32_NORMALIZE_SCALE_F, vlen);
+  dp1 = VMERGE_VVM_F (dp1, dp1_scaled, subnormal, vlen);
 
-  VFLOAT dp1_adj = VFMUL_VF (dp1, RVV_LOG_INV_075_F, vlen);
   VINT e = RVV_LIBMVEC_IMPL_NAME (log1pf_normalized_exponent, LMUL)
-    (dp1_adj, vlen);
+    (dp1, vlen);
   VFLOAT t = RVV_LIBMVEC_IMPL_NAME (log1pf_scale_bits, LMUL)
     (VFMV_VF (1.0f, vlen), __riscv_vneg (e, vlen), vlen);
-  VFLOAT m = VFMADD_VV (d, t, VFSUB_VF (t, 1.0f, vlen), vlen);
+  VFLOAT m = VFMADD_VV (core_d, t, VFSUB_VF (t, 1.0f, vlen), vlen);
   e = VMERGE_VVM_I (e, __riscv_vsub (e, 64, vlen), subnormal, vlen);
 
   VFLOAT s_hi, s_lo;
@@ -102,7 +108,6 @@ RVV_LIBMVEC_IMPL_NAME (log1pf_source_kernel, LMUL)
   VFLOAT r = VFADD_VV (s_hi, s_lo, vlen);
 
   /* Keep SLEEF's guarded vector xlogf_u1 fallback below.  */
-  VBOOL core = __riscv_vmfle (d, RVV_LOG_LARGE_INPUT_F, vlen);
   /* Match SLEEF's vtestallones guard: do not evaluate xlogf_u1 when every
      lane is in the main xlog1pf core.  This also preserves the source
      operation/fenv boundary for the all-core case.  */
@@ -111,15 +116,17 @@ RVV_LIBMVEC_IMPL_NAME (log1pf_source_kernel, LMUL)
       /* Keep the source late logarithm fallback and its operation guard.  */
       VFLOAT fallback;
       {
-        VFLOAT input_d = d;
+        /* The late log fallback is needed only for huge positive inputs.
+           Other lanes must not evaluate a discarded logarithm of d<=0.  */
+        VFLOAT input_d = VFMERGE_VFM (d, 1.0f, core, vlen);
 
         VBOOL subnormal = __riscv_vmflt (input_d, RVV_FLT_MIN_F, vlen);
-        VFLOAT d_scaled = VFMUL_VF (input_d, RVV_F32_NORMALIZE_SCALE_F, vlen);
+        VFLOAT d_scaled = VFMUL_VF_M
+          (subnormal, input_d, RVV_F32_NORMALIZE_SCALE_F, vlen);
         input_d = VMERGE_VVM_F (input_d, d_scaled, subnormal, vlen);
 
-        VFLOAT d_adj = VFMUL_VF (input_d, RVV_LOG_INV_075_F, vlen);
         VINT e = RVV_LIBMVEC_IMPL_NAME (log1pf_normalized_exponent, LMUL)
-          (d_adj, vlen);
+          (input_d, vlen);
         VFLOAT m = RVV_LIBMVEC_IMPL_NAME (log1pf_scale_bits, LMUL)
           (input_d, __riscv_vneg (e, vlen), vlen);
         e = VMERGE_VVM_I (e, __riscv_vsub (e, 64, vlen), subnormal, vlen);
@@ -346,25 +353,27 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
       /* Evaluate the mixed-lane finite graph with active masks intact.  */
       VFLOAT finite_masked_result;
       {
-        VFLOAT dp1 = RVV_VFADD_M (finite_args, d, 1.0f, vlen);
+        VBOOL core = __riscv_vmfle (d, RVV_LOG_LARGE_INPUT_F, vlen);
+        core = __riscv_vmand (core, finite_args, vlen);
+        VFLOAT core_d = VFMERGE_VFM
+          (d, 0.0f, __riscv_vmnot (core, vlen), vlen);
+        VFLOAT dp1 = RVV_VFADD_M (finite_args, core_d, 1.0f, vlen);
         dp1 = VFMERGE_VFM (dp1, 1.0f, __riscv_vmnot (finite_args, vlen), vlen);
 
         VBOOL subnormal = __riscv_vmflt (dp1, RVV_FLT_MIN_F, vlen);
         subnormal = __riscv_vmand (subnormal, finite_args, vlen);
         VFLOAT dp1_scaled = RVV_VFMUL_M
-          (finite_args, dp1, RVV_F32_NORMALIZE_SCALE_F, vlen);
+          (subnormal, dp1, RVV_F32_NORMALIZE_SCALE_F, vlen);
         dp1 = __riscv_vmerge (dp1, dp1_scaled, subnormal, vlen);
 
-        VFLOAT dp1_adj = RVV_VFMUL_M
-          (finite_args, dp1, RVV_LOG_INV_075_F, vlen);
         VINT e = RVV_LIBMVEC_IMPL_NAME (log1pf_normalized_exponent, LMUL)
-          (dp1_adj, vlen);
+          (dp1, vlen);
         VFLOAT t = RVV_LIBMVEC_IMPL_NAME (log1pf_scale_bits, LMUL)
           (VFMV_VF (1.0f, vlen), __riscv_vneg (e, vlen), vlen);
         VFLOAT t_minus_one = RVV_VFSUB_M
           (finite_args, t, 1.0f, vlen);
         VFLOAT m = RVV_VFMADD_M
-          (finite_args, d, t, t_minus_one, vlen);
+          (finite_args, core_d, t, t_minus_one, vlen);
         e = VMERGE_VVM_I (e, __riscv_vsub (e, 64, vlen), subnormal, vlen);
         e = VMERGE_VVM_I (VMVI_VX (0, vlen), e, finite_args, vlen);
 
@@ -414,8 +423,6 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
           (finite_args, s_hi, s_lo, poly_tail, &s_hi, &s_lo, vlen);
         VFLOAT r = RVV_VFADD_M (finite_args, s_hi, s_lo, vlen);
 
-        VBOOL core = __riscv_vmfle (d, RVV_LOG_LARGE_INPUT_F, vlen);
-        core = __riscv_vmand (core, finite_args, vlen);
         VBOOL fallback_mask
           = __riscv_vmand (finite_args, __riscv_vmnot (core, vlen), vlen);
         if (__riscv_vcpop (fallback_mask, vlen) != 0)
@@ -423,18 +430,17 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
             /* Evaluate the masked logarithm only on fallback lanes.  */
             VFLOAT fallback;
             {
-              VFLOAT input_d = d;
+              VFLOAT input_d = VFMERGE_VFM
+                (d, 1.0f, __riscv_vmnot (fallback_mask, vlen), vlen);
 
               VBOOL subnormal = __riscv_vmflt (input_d, RVV_FLT_MIN_F, vlen);
               subnormal = __riscv_vmand (subnormal, fallback_mask, vlen);
-              VFLOAT d_scaled = __riscv_vfmul (fallback_mask, input_d,
+              VFLOAT d_scaled = __riscv_vfmul (subnormal, input_d,
                                                 RVV_F32_NORMALIZE_SCALE_F, vlen);
               input_d = __riscv_vmerge (input_d, d_scaled, subnormal, vlen);
 
-              VFLOAT d_adj = __riscv_vfmul
-                (fallback_mask, input_d, RVV_LOG_INV_075_F, vlen);
               VINT e = RVV_LIBMVEC_IMPL_NAME (log1pf_normalized_exponent, LMUL)
-                (d_adj, vlen);
+                (input_d, vlen);
               VFLOAT m = RVV_LIBMVEC_IMPL_NAME (log1pf_scale_bits, LMUL)
                 (input_d, __riscv_vneg (e, vlen), vlen);
               VINT e_sub = __riscv_vsub (e, 64, vlen);
