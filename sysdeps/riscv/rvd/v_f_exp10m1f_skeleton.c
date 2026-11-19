@@ -46,13 +46,15 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
   SET_ROUNDTONEAREST;
 
   VFLOAT x_orig = vx;
-  VFLOAT abs_x = __riscv_vfabs (x_orig, vlen);
+
 
   /* Handle NaN/Inf and range shortcuts (align with v_f_logf_skeleton style).  */
   VUINT vclass = __riscv_vfclass (x_orig, vlen);
   IDENTIFY (vclass, class_NaN | class_Inf, special_args, vlen);
-  overflow_x = __riscv_vmfgt (x_orig, RVV_EXP10M1F_CLEAN_MAX_INPUT_F, vlen);
-  underflow_x = __riscv_vmflt (x_orig, RVV_EXP10M1F_CLEAN_MIN_INPUT_F, vlen);
+  VFLOAT x_cmp = VFMERGE_VFM (x_orig, fp_posZero_f, special_args, vlen);
+  VFLOAT abs_x = __riscv_vfabs (x_cmp, vlen);
+  overflow_x = __riscv_vmfgt (x_cmp, RVV_EXP10M1F_CLEAN_MAX_INPUT_F, vlen);
+  underflow_x = __riscv_vmflt (x_cmp, RVV_EXP10M1F_CLEAN_MIN_INPUT_F, vlen);
   VBOOL special_total = VMOR (special_args, VMOR (overflow_x, underflow_x, vlen), vlen);
 
   UINT nb_special_total = __riscv_vcpop (special_total, vlen);
@@ -74,6 +76,7 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
 
   /* expm1(t) = expk2f(t) - 1 using double-float arithmetic.  */
   VFLOAT exp_hi, exp_lo;
+  VBOOL upper_scale;
   /* Evaluate exp(x*ln(10)) as a float pair.  */
   {
     VFLOAT input_d_hi = t_hi;
@@ -120,9 +123,13 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
     /* t = 1 + t.  */
     DFADD2_VF2_VF_S (t_hi, t_lo, 1.0f, t_hi, t_lo, vlen);
 
-    /* Scale by 2^q.  */
-    FAST_LDEXP (t_hi, q, vlen);
-    FAST_LDEXP (t_lo, q, vlen);
+    /* The unnormalized pair can have t_hi >= 1 while its sum is
+       below 1.  Keep both components finite when q == 128, then restore
+       the last factor of two after adding the pair and subtracting 1/2.  */
+    upper_scale = __riscv_vmseq (q, 128, vlen);
+    VINT scale_q = VMERGE_VXM_I (q, 127, upper_scale, vlen);
+    FAST_LDEXP (t_hi, scale_q, vlen);
+    FAST_LDEXP (t_lo, scale_q, vlen);
 
     /* Handle underflow: if d.x < -104, return 0.  */
     VBOOL underflow = __riscv_vmflt
@@ -134,8 +141,12 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
     exp_lo = t_lo;
   }
   VFLOAT y_hi, y_lo;
-  DFADD2_VF2_VF_S (exp_hi, exp_lo, -1.0f, y_hi, y_lo, vlen);
+  VFLOAT subtract = VFMERGE_VFM
+    (VFMV_VF (-1.0f, vlen), -0.5f, upper_scale, vlen);
+  RVV_DFADD2_VF2_VF (exp_hi, exp_lo, subtract, y_hi, y_lo, vlen);
   vy = __riscv_vfadd (y_hi, y_lo, vlen);
+  VFLOAT upper_y = VFMUL_VF_M (upper_scale, vy, 2.0f, vlen);
+  vy = VMERGE_VVM_F (vy, upper_y, upper_scale, vlen);
 
   /* Use t for tiny inputs to avoid cancellation.  */
   VFLOAT abs_t = __riscv_vfabs (t_orig, vlen);
@@ -176,22 +187,26 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
       /* +Inf or overflow -> +Inf.  */
       IDENTIFY (vclass, class_posInf, id_mask, vlen);
       vy = VFMERGE_VFM (vy, fp_posInf_f, id_mask, vlen);
-      vy = VFMERGE_VFM (vy, fp_posInf_f, overflow_x, vlen);
+      VFLOAT overflow_result = VFMUL_VF_M
+        (overflow_x, VFMV_VF (0x1.0p127f, vlen), 0x1.0p127f, vlen);
+      vy = VMERGE_VVM_F (vy, overflow_result, overflow_x, vlen);
 
       /* -Inf or underflow -> -1.  */
       IDENTIFY (vclass, class_negInf, id_mask, vlen);
       vy = VFMERGE_VFM (vy, fp_negOne_f, id_mask, vlen);
-      vy = VFMERGE_VFM (vy, fp_negOne_f, underflow_x, vlen);
+      VFLOAT negative_tail = VFADD_VF_M
+        (underflow_x, VFMV_VF (fp_negOne_f, vlen), 0x1.0p-149f, vlen);
+      vy = VMERGE_VVM_F (vy, negative_tail, underflow_x, vlen);
 
       /* NaNs: propagate via x + x.  */
       IDENTIFY (vclass, class_NaN, id_mask, vlen);
-      vy = VFADD_VV_M (id_mask, vy, x_orig, vlen);
-      vy = VFADD_VV_M (id_mask, vy, x_orig, vlen);
+      VFLOAT nan_result = VFADD_VV_M (id_mask, x_orig, x_orig, vlen);
+      vy = VMERGE_VVM_F (vy, nan_result, id_mask, vlen);
     }
 
   /* Once 10^x drops below half an ULP at 1.0f, exp10m1f(x) rounds to -1.  */
   VBOOL round_to_neg_one = __riscv_vmflt
-    (x_orig, RVV_EXP10M1F_CLEAN_MIN_INPUT_F, vlen);
+    (x_cmp, RVV_EXP10M1F_CLEAN_MIN_INPUT_F, vlen);
   VBOOL finite_x = __riscv_vmnot (special_args, vlen);
   round_to_neg_one = __riscv_vmand (round_to_neg_one, finite_x, vlen);
   vy = __riscv_vfmerge (vy, fp_negOne_f, round_to_neg_one, vlen);
