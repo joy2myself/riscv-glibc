@@ -48,8 +48,13 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
   VBOOL y_gt_1 = __riscv_vmfgt (y_cmp, 1.0f, vlen);
   VBOOL y_eq_1 = __riscv_vmfeq (y_cmp, 1.0f, vlen);
 
+  /* For |x| < 2^-12, |atanh(x) - x| < |x|^3 / (3 * (1 - x*x)),
+     which is less than half an ULP.  Use a single FMA to round to x while
+     still raising inexact and, for subnormal results, underflow.  */
+  VBOOL x_tiny = __riscv_vmsltu (F_AS_U (y), 0x39800000u, vlen);
   special_args = __riscv_vmor (y_gt_1, y_eq_1, vlen);
   special_args = __riscv_vmor (special_args, x_nan, vlen);
+  special_args = __riscv_vmor (special_args, x_tiny, vlen);
 
   vy_special = vx;
   if (__riscv_vcpop (special_args, vlen) > 0)
@@ -76,6 +81,9 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
       /* Propagate NaNs via x + x.  */
       VFLOAT vy_nan = __riscv_vfadd (x_nan, vx, vx, vlen);
       vy_special = __riscv_vmerge (vy_special, vy_nan, x_nan, vlen);
+
+      VFLOAT vy_tiny = __riscv_vfmadd (x_tiny, vx, 0x1p-25f, vx, vlen);
+      vy_special = __riscv_vmerge (vy_special, vy_tiny, x_tiny, vlen);
 
       /* Feed benign zeros to the finite core for repaired lanes.  */
       vx = __riscv_vfmerge (vx, fp_posZero, special_args, vlen);
@@ -108,38 +116,16 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
      d_hi, d_lo, vlen);
 
   VFLOAT final_hi, final_lo;
-  /* Evaluate the masked logarithm of the ratio as a float pair.  */
+  /* Evaluate the logarithm of the ratio as a float pair.  */
   {
-    VBOOL input_active = __riscv_vmnot (special_args, vlen);
-
-    /* This is the pinned SLEEF logk2f graph.  Only the first normalization
-       multiply is masked: clean has already sanitized discarded lanes to d=1,
-       and that multiply is the only neutral-path operation that is inexact for
-       such a lane.  The remaining d=1 path is exact and supplies harmless
-       values to the common vector operations.  */
-    VFLOAT scaled_hi = VFMUL_VF_M (input_active, d_hi, 1.0f / 0.75f, vlen);
-    /* Extract the exponent, including the source subnormal scaling.  */
-    VINT e;
-    {
-      VFLOAT input_d = scaled_hi;
-
-      VBOOL small = __riscv_vmflt (input_d, 5.421010862427522e-20f, vlen);
-      VFLOAT scaled = VFMUL_VF (input_d, 1.8446744073709552e19f, vlen);
-      input_d = __riscv_vmerge (input_d, scaled, small, vlen);
-      VUINT q = __riscv_vsrl (F_AS_U (input_d), MAN_LEN_F, vlen);
-      q = __riscv_vand (q, 0xff, vlen);
-      VINT bias = __riscv_vmerge (VMVI_VX (0x7f, vlen),
-                                  VMVI_VX (64 + 0x7f, vlen), small, vlen);
-      e = __riscv_vsub (U_AS_I (q), bias, vlen);
-    }
-    /* Construct the normalization power of two.  */
-    VFLOAT scale;
-    {
-      VINT input_q = __riscv_vneg (e, vlen);
-
-      VINT biased = __riscv_vadd (input_q, EXP_BIAS_F, vlen);
-      scale = I_AS_F (__riscv_vsll (biased, MAN_LEN_F, vlen));
-    }
+    /* The ratio is normal and at least one, including on sanitized lanes.
+       Select the exponent of d_hi * (4/3) with an integer mantissa carry,
+       so the neutral d=1 path does not raise inexact.  */
+    VINT e_bits = __riscv_vadd (F_AS_I (d_hi), 0x00400000, vlen);
+    VINT e = __riscv_vsra (e_bits, MAN_LEN_F, vlen);
+    e = __riscv_vsub (e, EXP_BIAS_F, vlen);
+    VINT biased = __riscv_vrsub (e, EXP_BIAS_F, vlen);
+    VFLOAT scale = I_AS_F (__riscv_vsll (biased, MAN_LEN_F, vlen));
 
     VFLOAT m_hi, m_lo;
     RVV_DFSCALE_VF2_VF
