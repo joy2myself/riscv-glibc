@@ -57,11 +57,9 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
     {
       vy_special = VFMV_VF (fp_posZero_f, vlen);
 
-      VBOOL id_mask;
-      IDENTIFY_F (vclass, class_posZero, id_mask, vlen);
-      vy_special = VFMERGE_VFM (vy_special, fp_posInf_f, id_mask, vlen);
-      IDENTIFY_F (vclass, class_negZero, id_mask, vlen);
-      vy_special = VFMERGE_VFM (vy_special, fp_negInf_f, id_mask, vlen);
+      /* Prepare both the signed infinity and the required DZ event.  */
+      VFLOAT zero_result = VFRDIV_VF_M (zero_args, vx, fp_posOne_f, vlen);
+      vy_special = VMERGE_VVM_F (vy_special, zero_result, zero_args, vlen);
 
       /* Quiet NaNs preserve the scalar qNaN/sNaN exception behavior.  */
       VFLOAT vy_nan = VFADD_VV_M (x_nan, vx, vx, vlen);
@@ -76,9 +74,18 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
           = VMERGE_VVM_F (vy_special, invalid_result, x_neg_nonzero, vlen);
     }
 
-  /* Full precision path: rely on hardware sqrt and division.  */
-  VFLOAT vx_core = VFMERGE_VFM (vx, fp_posOne_f, unsafe_args, vlen);
+  /* Start with hardware sqrt/division, then compensate their rounding.  */
+  VBOOL core_special = __riscv_vmor (unsafe_args, zero_args, vlen);
+  VFLOAT vx_core = VFMERGE_VFM (vx, fp_posOne_f, core_special, vlen);
   vy = __riscv_vfrdiv (__riscv_vfsqrt (vx_core, vlen), 1.0f, vlen);
+  /* Recover 1 - x*y*y without rounding y*y near either exponent limit.  */
+  VFLOAT product = __riscv_vfmul (vx_core, vy, vlen);
+  VFLOAT product_lo = __riscv_vfmsub (vx_core, vy, product, vlen);
+  VFLOAT residual = __riscv_vfnmsac
+    (VFMV_VF (1.0, vlen), product, vy, vlen);
+  residual = __riscv_vfnmsac (residual, product_lo, vy, vlen);
+  vy = __riscv_vfmacc
+    (vy, __riscv_vfmul (vy, 0.5, vlen), residual, vlen);
 
   if (nb_special > 0)
     vy = VMERGE_VVM_F (vy, vy_special, special_args, vlen);
