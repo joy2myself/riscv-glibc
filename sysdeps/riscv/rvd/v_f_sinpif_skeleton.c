@@ -55,8 +55,11 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
   expo_x = __riscv_vand (expo_x, 0xff, vlen);
   VBOOL tiny_x = __riscv_vmsleu
     (expo_x, RVV_LIBMVEC_TRIGPI_TINY_EXPONENT, vlen);
+  /* Nonfinite inputs have their own result and must not participate
+     in an ordered comparison that would raise invalid for quiet NaNs.  */
+  VFLOAT ax_cmp = __riscv_vfmerge (ax, fp_posZero_f, NaN_Inf, vlen);
   VBOOL x_large = __riscv_vmfgt
-    (ax, RVV_TRIGPI_RANGE_MAX_F, vlen);
+    (ax_cmp, RVV_TRIGPI_RANGE_MAX_F, vlen);
   special_args = __riscv_vmor (NaN_Inf, __riscv_vmor (tiny_x, x_large, vlen),
                                vlen);
 
