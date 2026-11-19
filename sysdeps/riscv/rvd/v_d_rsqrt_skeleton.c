@@ -46,15 +46,23 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
   IDENTIFY (vclass, class_Zero, zero_args, vlen);
   IDENTIFY (vclass, class_NaN, x_nan, vlen);
   IDENTIFY (vclass, class_posInf, x_pos_inf, vlen);
-  VBOOL x_lt_0 = __riscv_vmflt (vx, fp_posZero, vlen);
-  x_neg_nonzero = __riscv_vmandn (x_lt_0, zero_args, vlen);
+  IDENTIFY (vclass, class_negative, x_neg_nonzero, vlen);
   unsafe_args = __riscv_vmor (x_nan, x_pos_inf, vlen);
   unsafe_args = __riscv_vmor (unsafe_args, x_neg_nonzero, vlen);
   UINT nb_zero_args = __riscv_vcpop (zero_args, vlen);
 
-  /* Full precision path: rely on hardware sqrt and division.  */
-  VFLOAT vx_core = VFMERGE_VFM (vx, fp_posOne, unsafe_args, vlen);
+  /* Start with hardware sqrt/division, then compensate their rounding.  */
+  VBOOL core_special = __riscv_vmor (unsafe_args, zero_args, vlen);
+  VFLOAT vx_core = VFMERGE_VFM (vx, fp_posOne, core_special, vlen);
   vy = __riscv_vfrdiv (__riscv_vfsqrt (vx_core, vlen), 1.0, vlen);
+  /* Recover 1 - x*y*y without rounding y*y near either exponent limit.  */
+  VFLOAT product = __riscv_vfmul (vx_core, vy, vlen);
+  VFLOAT product_lo = __riscv_vfmsub (vx_core, vy, product, vlen);
+  VFLOAT residual = __riscv_vfnmsac
+    (VFMV_VF (1.0, vlen), product, vy, vlen);
+  residual = __riscv_vfnmsac (residual, product_lo, vy, vlen);
+  vy = __riscv_vfmacc
+    (vy, __riscv_vfmul (vy, 0.5, vlen), residual, vlen);
 
   if (__riscv_vcpop (unsafe_args, vlen) > 0)
     {
@@ -72,16 +80,12 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
       vy = VMERGE_VVM_F (vy, vy_special, unsafe_args, vlen);
     }
 
-  /* Ensure the sign of the result matches scalar rsqrt(±0) = ±inf.  */
+  /* Signed zeros require signed infinity and a divide-by-zero event.
+     They were replaced by one before the compensated finite core.  */
   if (nb_zero_args > 0)
     {
-      VBOOL id_mask;
-      vy_special = vy;
-      IDENTIFY (vclass, class_posZero, id_mask, vlen);
-      vy_special = VFMERGE_VFM (vy_special, fp_posInf, id_mask, vlen);
-      IDENTIFY (vclass, class_negZero, id_mask, vlen);
-      vy_special = VFMERGE_VFM (vy_special, fp_negInf, id_mask, vlen);
-      vy = VMERGE_VVM_F (vy, vy_special, zero_args, vlen);
+      VFLOAT zero_result = VFRDIV_VF_M (zero_args, vx, fp_posOne, vlen);
+      vy = VMERGE_VVM_F (vy, zero_result, zero_args, vlen);
     }
 
   RESTORE_FRM;
