@@ -56,8 +56,13 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
   if (__riscv_vcpop (special_args, vlen) > 0)
     {
       VFLOAT abs_x = __riscv_vfsgnj (vx, fp_posOne, vlen);
-      VBOOL x_gt_1 = __riscv_vmfgt (abs_x, fp_posOne, vlen);
-      VBOOL x_eq_1 = __riscv_vmfeq (abs_x, fp_posOne, vlen);
+      /* Integer classification leaves quiet NaNs quiet.  The masked
+         addition below supplies invalid for domain errors and sNaNs.  */
+      VUINT abs_bits = F_AS_U (abs_x);
+      VBOOL x_gt_1 = __riscv_vmand
+        (__riscv_vmsgtu (abs_bits, 0x3ff0000000000000ULL, vlen),
+         __riscv_vmsleu (abs_bits, 0x7ff0000000000000ULL, vlen), vlen);
+      VBOOL x_eq_1 = __riscv_vmseq (abs_bits, 0x3ff0000000000000ULL, vlen);
       vx = VFMERGE_VFM (vx, fp_sNaN, x_gt_1, vlen);
 
       VFLOAT tmp = VFMV_VF (fp_posZero, vlen);
