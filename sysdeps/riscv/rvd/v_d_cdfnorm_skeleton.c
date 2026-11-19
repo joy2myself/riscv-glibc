@@ -191,7 +191,9 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
   vy = __riscv_vfcvt_f (p, vlen);
   FAST_LDEXP (vy, n, vlen);
 
-  VBOOL x_is_pos = __riscv_vmfgt (vx_orig, fp_posZero, vlen);
+  /* The original sign is needed here, but NaN comparisons must not
+     introduce invalid after their exceptional result was prepared.  */
+  VBOOL x_is_pos = __riscv_vmsgt (F_AS_I (vx_orig), 0, vlen);
   vy = __riscv_vmerge (vy, vz, x_is_pos, vlen);
   vy = __riscv_vmerge (vy, vy_special, special_args, vlen);
 
