@@ -87,8 +87,10 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
 
       /* NaNs: propagate via x + x.  */
       IDENTIFY (vclass, class_NaN, id_mask, vlen);
-      vy_special = VFADD_VV_M (id_mask, vy_special, vx_orig, vlen);
-      vy_special = VFADD_VV_M (id_mask, vy_special, vx_orig, vlen);
+      VFLOAT nan_value = VFADD_VV_M (id_mask, vy_special, vx_orig, vlen);
+      vy_special = VMERGE_VVM_F (vy_special, nan_value, id_mask, vlen);
+      nan_value = VFADD_VV_M (id_mask, vy_special, vx_orig, vlen);
+      vy_special = VMERGE_VVM_F (vy_special, nan_value, id_mask, vlen);
 
       /* Remove special lanes from core computation.  */
       vx = VFMERGE_VFM (vx, fp_posZero, special_total, vlen);
@@ -106,7 +108,10 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
   VUINT e = __riscv_vsll (u, MAN_LEN - V_EXP2M1_TABLE_BITS, vlen);
   VUINT idx = __riscv_vand (u, V_EXP2M1_N - 1, vlen);
   VUINT tab_off = __riscv_vadd (__riscv_vsll (idx, 4, vlen), 8, vlen);
+  VUINT tail_off = __riscv_vsub (tab_off, 8, vlen);
+  VUINT tail_bits = __riscv_vluxei64 (data->exp2_tab, tail_off, vlen);
   VUINT scale_bits = __riscv_vluxei64 (data->exp2_tab, tab_off, vlen);
+  VFLOAT tail = U_AS_F (tail_bits);
   VFLOAT scale = U_AS_F (__riscv_vadd (scale_bits, e, vlen));
 
   /* Pairwise Horner scheme for poly(r) ~= 2^r - 1.  */
@@ -144,7 +149,14 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
       VUINT sm1_bits = __riscv_vluxei64 (data->scalem1_tab, sm1_off, vlen);
       VFLOAT sm1 = U_AS_F (sm1_bits);
       scalem1 = VMERGE_VVM_F (scalem1, sm1, is_small, vlen);
+
     }
+
+  /* The exp2 table stores H[k] and its multiplicative tail T[k].
+     The small-input table already supplies the exact scale minus one,
+     so add T[k] only on the ordinary reconstruction path.  */
+  VFLOAT tail_non_small = VFMERGE_VFM (tail, fp_posZero, is_small, vlen);
+  poly = __riscv_vfadd (poly, tail_non_small, vlen);
 
   /* Construct exp2m1 = (scale - 1) + scale * poly.  */
   vy = __riscv_vfmadd (poly, scale, scalem1, vlen);
@@ -158,38 +170,41 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
       VBOOL not_use_expm1 = __riscv_vmnot (use_expm1, vlen);
       VFLOAT ex_x = VFMERGE_VFM (vx, fp_posZero, not_use_expm1, vlen);
 
-      /* Compute ex_t = ln2*x with compensated multiplication to avoid 1-ulp
-         error in ex_t translating to 2 ulps in exp2m1 around zero.  */
+      /* Compute x*ln2 as a double-double so the expm1 reduction does not
+         lose the product residual before it is converted to base two.  */
       VFLOAT ex_t_hi = __riscv_vfmul (ex_x, RVV_LN2_HI_D, vlen);
       VFLOAT ex_t_lo = __riscv_vfmsub (ex_x, RVV_LN2_HI_D, ex_t_hi,
                                        vlen);
       ex_t_lo = __riscv_vfmadd (ex_x, RVV_LN2_LO_D, ex_t_lo, vlen);
-      VFLOAT ex_t = __riscv_vfadd (ex_t_hi, ex_t_lo, vlen);
       VFLOAT y_expm1;
-      /* Finite expm1 of the compensated base-2 input.  */
+      /* Finite double-precision expm1 of the compensated base-2 input.  */
       {
+        VFLOAT ex_t = __riscv_vfadd (ex_t_hi, ex_t_lo, vlen);
         VFLOAT flt_n = __riscv_vfmul (ex_t, RVV_LN2_INV_D, vlen);
         VINT n = __riscv_vfcvt_x (flt_n, vlen);
         flt_n = __riscv_vfcvt_f (n, vlen);
 
-        VFLOAT r_tmp = __riscv_vfnmsac (ex_t, RVV_LN2_HI_D, flt_n, vlen);
-        VFLOAT r = __riscv_vfnmsub (flt_n, RVV_LN2_LO_D, r_tmp, vlen);
-        VFLOAT r_lo = __riscv_vfsub (r_tmp, r, vlen);
-        r_lo = __riscv_vfnmsac (r_lo, RVV_LN2_LO_D, flt_n, vlen);
+        VFLOAT q_l2_hi = __riscv_vfmul
+          (flt_n, -RVV_LN2_HI_D, vlen);
+        VFLOAT r, r_lo;
+        RVV_DFADD2_VF2_VF
+          (ex_t_hi, ex_t_lo, q_l2_hi, r, r_lo, vlen);
+        VFLOAT q_l2_lo = __riscv_vfmul
+          (flt_n, -RVV_LN2_LO_D, vlen);
+        RVV_DFADD2_VF2_VF
+          (r, r_lo, q_l2_lo, r, r_lo, vlen);
         r_lo = __riscv_vfmacc (r_lo, r, r_lo, vlen);
 
-        VFLOAT r_prime = __riscv_vfmul (r, 0x1.0p-1, vlen);
+        VFLOAT r_prime = __riscv_vfmul (r, RVV_HALF_D, vlen);
         VFLOAT P_head = __riscv_vfmadd (r, r_prime, r, vlen);
         VFLOAT P_tail = __riscv_vfsub (r, P_head, vlen);
         P_tail = __riscv_vfmacc (P_tail, r, r_prime, vlen);
 
-        VFLOAT poly_right = PSTEP (
-            RVV_EXPM1_POLY_RIGHT0_D, r,
-            PSTEP (RVV_EXPM1_POLY_RIGHT1_D, r,
-                   PSTEP (RVV_EXPM1_POLY_RIGHT2_D, RVV_EXPM1_POLY_RIGHT3_D, r,
-                          vlen),
-                   vlen),
-            vlen);
+        VFLOAT poly_right = PSTEP
+          (RVV_EXPM1_POLY_RIGHT0_D, r,
+           PSTEP (RVV_EXPM1_POLY_RIGHT1_D, r,
+                  PSTEP (RVV_EXPM1_POLY_RIGHT2_D, RVV_EXPM1_POLY_RIGHT3_D,
+                         r, vlen), vlen), vlen);
 
         VFLOAT poly_mid = PSTEP (
             RVV_EXPM1_POLY_MID0_D, r,
@@ -218,26 +233,15 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
 
         P_tail = __riscv_vfadd (P_tail, a, vlen);
         P_tail = __riscv_vfadd (P_tail, r_lo, vlen);
+        /* Combine the reconstruction head before its tail.  Rounding
+           P_head + poly first loses precision when A cancels P_head.  */
+        VFLOAT result_hi, result_lo;
+        RVV_DFADD2_VF_VF (P_head, A, result_hi, result_lo, vlen);
+        P_tail = __riscv_vfadd (P_tail, result_lo, vlen);
         poly = __riscv_vfmadd (poly, r_cube, P_tail, vlen);
-        P_head = __riscv_vfadd (P_head, poly, vlen);
-
-        y_expm1 = __riscv_vfadd (P_head, A, vlen);
+        y_expm1 = __riscv_vfadd (result_hi, poly, vlen);
         FAST_LDEXP (y_expm1, n, vlen);
       }
-      VBOOL pos_x = __riscv_vmfgt (ex_x, fp_posZero, vlen);
-      VBOOL idx68 = __riscv_vmseq (idx, 68, vlen);
-      VBOOL idx75 = __riscv_vmseq (idx, 75, vlen);
-      VBOOL idx96 = __riscv_vmseq (idx, 96, vlen);
-      VBOOL idx97 = __riscv_vmseq (idx, 97, vlen);
-      VFLOAT vy_down
-          = U_AS_F (__riscv_vsub (F_AS_U (vy), VMVU_VX (1, vlen), vlen));
-      VBOOL use_direct_down = __riscv_vmor (idx68, idx75, vlen);
-      use_direct_down = __riscv_vmand (use_direct_down, pos_x, vlen);
-      VBOOL use_direct = __riscv_vmor (__riscv_vmor (idx96, idx97, vlen),
-                                       use_direct_down, vlen);
-      use_direct = __riscv_vmand (use_direct, pos_x, vlen);
-      VFLOAT y_direct = VMERGE_VVM_F (vy, vy_down, use_direct_down, vlen);
-      y_expm1 = VMERGE_VVM_F (y_expm1, y_direct, use_direct, vlen);
 
       vy = VMERGE_VVM_F (vy, y_expm1, use_expm1, vlen);
     }
