@@ -1,9 +1,8 @@
 /* Single-precision vector log2p1f function.
-   log2p1f(x) evaluates log2f after rounding 1 + x to binary32.
+   log2p1f(x) computes log2(1 + x) from the original input.
 
-   The pinned SLEEF revision has no native log2p1f entry.  The finite
-   comparator contract is therefore the explicitly rounded transform
-   dp1 = round_RN(x + 1), followed by the target-owned xlog2f kernel.
+   The pinned SLEEF revision has no native log2p1f entry.  The finite kernel
+   adapts its xlog2f reduction to retain the rounding residual from 1 + x.
 
    Copyright (C) 2026 Free Software Foundation, Inc.
    This file is part of the GNU C Library.
@@ -35,19 +34,21 @@
 /* Private floating compensation for the clean large-input adapter.  */
 #define RVV_LOG2P1F_LARGE_EXP_ADJUST_F 4.0f
 
-/* Evaluate the rounded-input log2f composition.  */
+/* Evaluate log2(1+x) with a compensated xlog2f reduction.  */
 static VFLOAT
 RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
 {
-  VFLOAT vx, vy, vy_special;
+  VFLOAT vx, x_core, h, vy, vy_special;
   VBOOL special_args;
 
   SET_ROUNDTONEAREST;
 
-  /* The composite source contract deliberately rounds the transformed
-     argument before classification and finite evaluation.  */
+  /* Keep the rounded sum for range reduction and save it to recover the
+     addition residual after the special lanes have been sanitized.  */
   vx = x;
   vx = __riscv_vfadd (vx, 1.0f, vlen);
+  h = vx;
+  x_core = x;
 
   VUINT vclass = __riscv_vfclass (vx, vlen);
   IDENTIFY (vclass, 0x3BF, special_args, vlen);
@@ -57,6 +58,10 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
   if (nb_special_args > 0)
     {
       VBOOL id_mask;
+      VBOOL core_special_args;
+      IDENTIFY (vclass, 0x39F, core_special_args, vlen);
+      x_core = VFMERGE_VFM (x_core, 0.0f, core_special_args, vlen);
+      h = VFMERGE_VFM (h, 1.0f, core_special_args, vlen);
       IDENTIFY (vclass, class_negative, id_mask, vlen);
       vx = VFMERGE_VFM (vx, fp_sNaN_f, id_mask, vlen);
       IDENTIFY (vclass, class_posZero, id_mask, vlen);
@@ -67,6 +72,13 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
       vx = VFMERGE_VFM (vx, fp_posOne_f, special_args, vlen);
     }
 
+  /* Error-free transform of x+1, with |max(x,1)| >= |min(x,1)| on the
+     valid domain.  */
+  VFLOAT first = __riscv_vfmax (x_core, 1.0f, vlen);
+  VFLOAT second = __riscv_vfmin (x_core, 1.0f, vlen);
+  VFLOAT u = __riscv_vfsub (first, h, vlen);
+  u = __riscv_vfadd (u, second, vlen);
+
   /* Keep the source xlog2f finite graph, but quarantine a large finite
      transformed input before its d*(4/3) reduction.  Scaling by 2^-4
      lowers the extracted exponent by four; adding four after the source
@@ -75,6 +87,9 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
   VFLOAT vx_scaled = VFMUL_VF_M
     (adjust_large, vx, RVV_LOG_LARGE_SCALE_F, vlen);
   VFLOAT vx_core = VMERGE_VVM_F (vx, vx_scaled, adjust_large, vlen);
+  VFLOAT u_scaled = VFMUL_VF_M
+    (adjust_large, u, RVV_LOG_LARGE_SCALE_F, vlen);
+  u = VMERGE_VVM_F (u, u_scaled, adjust_large, vlen);
   /* Source-shaped log2 finite graph with masked subnormal scaling.  */
   {
     VFLOAT input_d = vx_core;
@@ -88,23 +103,37 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
     VFLOAT d_scaled = VFMUL_VF_M
       (scaled_input, input_d, RVV_F32_NORMALIZE_SCALE_F, vlen);
     input_d = VMERGE_VVM_F (input_d, d_scaled, scaled_input, vlen);
+    VFLOAT u_normalized = VFMUL_VF_M
+      (scaled_input, u, RVV_F32_NORMALIZE_SCALE_F, vlen);
+    u = VMERGE_VVM_F (u, u_normalized, scaled_input, vlen);
 
     VFLOAT d_adj = VFMUL_VF (input_d, RVV_LOG_INV_075_F, vlen);
     VINT e = RVV_LIBMVEC_IMPL_NAME (log2f_normalized_exponent, LMUL)
       (d_adj, vlen);
+    VINT neg_e = __riscv_vneg (e, vlen);
     VFLOAT m = RVV_LIBMVEC_IMPL_NAME (log2f_scale_bits, LMUL)
-      (input_d, __riscv_vneg (e, vlen), vlen);
+      (input_d, neg_e, vlen);
+    VFLOAT scale = RVV_LIBMVEC_IMPL_NAME (log2f_scale_bits, LMUL)
+      (VFMV_VF_F (1.0f, vlen), neg_e, vlen);
+    VFLOAT m_lo = VFMUL_VV (u, scale, vlen);
     e = VMERGE_VVM_I
       (e, __riscv_vsub (e, RVV_LOG2F_SUBNORMAL_EXP_ADJUST, vlen), scaled_input,
        vlen);
 
-    /* x = (m - 1) / (m + 1), preserving SLEEF's scalar-first dfadd2 order.  */
+    /* x = ((m + m_lo) - 1) / ((m + m_lo) + 1), retaining the low part of
+       the original 1+x sum.  */
     VFLOAT num_hi, num_lo;
     VFLOAT den_hi, den_lo;
-    RVV_DFADD2_VF_VF (VFMV_VF (-1.0f, vlen), m,
-                      num_hi, num_lo, vlen);
-    RVV_DFADD2_VF_VF (VFMV_VF (1.0f, vlen), m,
-                      den_hi, den_lo, vlen);
+    RVV_DFADD2_VF2_VF_S (m, m_lo, -1.0f,
+                         num_hi, num_lo, vlen);
+    RVV_DFADD2_VF2_VF_S (m, m_lo, 1.0f,
+                         den_hi, den_lo, vlen);
+
+    /* Near x=0 the high part of m-1 can nearly cancel, leaving a low
+       part comparable with it.  Renormalize before the pair division,
+       whose correction assumes nonoverlapping input pairs.  */
+    RVV_DFNORMALIZE_VF2 (num_hi, num_lo, num_hi, num_lo, vlen);
+    RVV_DFNORMALIZE_VF2 (den_hi, den_lo, den_hi, den_lo, vlen);
 
     VFLOAT x_hi, x_lo;
     RVV_DFDIV_VF2_VF2 (num_hi, num_lo, den_hi, den_lo,
@@ -156,6 +185,24 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
   VFLOAT vy_large = VFADD_VF_M
     (adjust_large, vy, RVV_LOG2P1F_LARGE_EXP_ADJUST_F, vlen);
   vy = VMERGE_VVM_F (vy, vy_large, adjust_large, vlen);
+
+  /* Below 2^-25 the omitted quadratic term is less than one fifth of a
+     binary32 ULP.  Evaluate the linear term with the split 1/ln(2) constant;
+     this also avoids underflow in the x/2 argument of the atanh reduction.  */
+  VFLOAT abs_x = __riscv_vfabs (x_core, vlen);
+  VBOOL tiny_x = __riscv_vmflt (abs_x, 0x1.0p-25f, vlen);
+  VFLOAT tiny_input = VFMV_VF_F (0.0f, vlen);
+  tiny_input = VMERGE_VVM_F (tiny_input, x_core, tiny_x, vlen);
+  const float log2e_hi = 0.5f * RVV_LOG2F_X_HI_F;
+  const float log2e_lo = 0.5f * RVV_LOG2F_X_LO_F;
+  VFLOAT tiny_hi = VFMUL_VF (tiny_input, log2e_hi, vlen);
+  VFLOAT tiny_lo = __riscv_vfsub (VFMV_VF_F (0.0f, vlen), tiny_hi, vlen);
+  tiny_lo = VFMACC_VF (tiny_lo, log2e_hi, tiny_input, vlen);
+  tiny_lo = VFMACC_VF (tiny_lo, log2e_lo, tiny_input, vlen);
+  VFLOAT tiny_result = VFADD_VV (tiny_hi, tiny_lo, vlen);
+  VBOOL is_zero = __riscv_vmfeq (abs_x, 0.0f, vlen);
+  tiny_result = VMERGE_VVM_F (tiny_result, x_core, is_zero, vlen);
+  vy = VMERGE_VVM_F (vy, tiny_result, tiny_x, vlen);
 
   vy = VMERGE_VVM_F (vy, vy_special, special_args, vlen);
 
