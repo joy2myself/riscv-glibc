@@ -111,8 +111,10 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
 
       /* NaNs: propagate via x + x.  */
       IDENTIFY (vclass, class_NaN, id_mask, vlen);
-      vy_special = VFADD_VV_M (id_mask, vy_special, x_orig, vlen);
-      vy_special = VFADD_VV_M (id_mask, vy_special, x_orig, vlen);
+      VFLOAT nan_value = VFADD_VV_M (id_mask, vy_special, x_orig, vlen);
+      vy_special = VMERGE_VVM_F (vy_special, nan_value, id_mask, vlen);
+      nan_value = VFADD_VV_M (id_mask, vy_special, x_orig, vlen);
+      vy_special = VMERGE_VVM_F (vy_special, nan_value, id_mask, vlen);
 
       /* Remove special lanes from core computation.  */
       vx = VFMERGE_VFM (vx, fp_posZero_f, special_total, vlen);
