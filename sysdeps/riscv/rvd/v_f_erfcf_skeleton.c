@@ -227,36 +227,54 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
   VFLOAT u_lo
       = VMERGE_VVM_F (inv_lo, VFMV_VF_F (0.0f, vlen), o1, vlen);
 
-  VFLOAT t = RVV_LIBMVEC_IMPL_NAME (erfcf_select_coefficient, LMUL) (o0, o1, o2,
+  /* Retain Horner rounding residuals until the double-float reconstruction.
+     The source coefficient values and their order remain unchanged.  */
+  VFLOAT poly_hi = RVV_LIBMVEC_IMPL_NAME (erfcf_select_coefficient, LMUL)
+    (o0, o1, o2,
      RVV_ERFCF_POLY_0_0_F, RVV_ERFCF_POLY_0_1_F,
      RVV_ERFCF_POLY_0_2_F, RVV_ERFCF_POLY_0_3_F, vlen);
-  t = VFMADD_VV (
-      t, u_hi,
-      RVV_LIBMVEC_IMPL_NAME (erfcf_select_coefficient, LMUL) (o0, o1, o2,
+  VFLOAT poly_lo = VFMV_VF_F (0.0f, vlen);
+  VFLOAT next_hi, next_lo;
+  RVV_DFMUL_VF2_VF2
+    (poly_hi, poly_lo, u_hi, u_lo, next_hi, next_lo, vlen);
+  RVV_DFADD2_VF2_VF
+    (next_hi, next_lo,
+     RVV_LIBMVEC_IMPL_NAME (erfcf_select_coefficient, LMUL)
+       (o0, o1, o2,
         RVV_ERFCF_POLY_1_0_F, RVV_ERFCF_POLY_1_1_F,
         RVV_ERFCF_POLY_1_2_F, RVV_ERFCF_POLY_1_3_F, vlen),
-      vlen);
-  t = VFMADD_VV (
-      t, u_hi,
-      RVV_LIBMVEC_IMPL_NAME (erfcf_select_coefficient, LMUL) (o0, o1, o2,
+     poly_hi, poly_lo, vlen);
+  RVV_DFMUL_VF2_VF2
+    (poly_hi, poly_lo, u_hi, u_lo, next_hi, next_lo, vlen);
+  RVV_DFADD2_VF2_VF
+    (next_hi, next_lo,
+     RVV_LIBMVEC_IMPL_NAME (erfcf_select_coefficient, LMUL)
+       (o0, o1, o2,
         RVV_ERFCF_POLY_2_0_F, RVV_ERFCF_POLY_2_1_F,
         RVV_ERFCF_POLY_2_2_F, RVV_ERFCF_POLY_2_3_F, vlen),
-      vlen);
-  t = VFMADD_VV (
-      t, u_hi,
-      RVV_LIBMVEC_IMPL_NAME (erfcf_select_coefficient, LMUL) (o0, o1, o2,
+     poly_hi, poly_lo, vlen);
+  RVV_DFMUL_VF2_VF2
+    (poly_hi, poly_lo, u_hi, u_lo, next_hi, next_lo, vlen);
+  RVV_DFADD2_VF2_VF
+    (next_hi, next_lo,
+     RVV_LIBMVEC_IMPL_NAME (erfcf_select_coefficient, LMUL)
+       (o0, o1, o2,
         RVV_ERFCF_POLY_3_0_F, RVV_ERFCF_POLY_3_1_F,
         RVV_ERFCF_POLY_3_2_F, RVV_ERFCF_POLY_3_3_F, vlen),
-      vlen);
-  t = VFMADD_VV (
-      t, u_hi,
-      RVV_LIBMVEC_IMPL_NAME (erfcf_select_coefficient, LMUL) (o0, o1, o2,
+     poly_hi, poly_lo, vlen);
+  RVV_DFMUL_VF2_VF2
+    (poly_hi, poly_lo, u_hi, u_lo, next_hi, next_lo, vlen);
+  RVV_DFADD2_VF2_VF
+    (next_hi, next_lo,
+     RVV_LIBMVEC_IMPL_NAME (erfcf_select_coefficient, LMUL)
+       (o0, o1, o2,
         RVV_ERFCF_POLY_4_0_F, RVV_ERFCF_POLY_4_1_F,
         RVV_ERFCF_POLY_4_2_F, RVV_ERFCF_POLY_4_3_F, vlen),
-      vlen);
+     poly_hi, poly_lo, vlen);
 
   VFLOAT d_hi, d_lo;
-  DFMUL_VF2_VF2_VF (u_hi, u_lo, t, d_hi, d_lo, vlen);
+  RVV_DFMUL_VF2_VF2
+    (u_hi, u_lo, poly_hi, poly_lo, d_hi, d_lo, vlen);
 
   VFLOAT c_hi, c_lo;
   RVV_LIBMVEC_IMPL_NAME (erfcf_select_pair_coefficient, LMUL)
@@ -302,11 +320,13 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
   x_lo = VMERGE_VVM_F (x_plus_d_lo, x_lo, o1, vlen);
 
   VFLOAT exp_hi, exp_lo;
+  VINT exp_scale;
   /* Reconstruct the exponential as a float pair in source order.  */
   {
     VFLOAT u = VFMUL_VF
       (VFADD_VV (x_hi, x_lo, vlen), RVV_LN2_INV_F, vlen);
     VINT q = __riscv_vfcvt_x (u, vlen);
+    exp_scale = q;
     VFLOAT q_flt = __riscv_vfcvt_f (q, vlen);
 
     /* s = d - q * ln(2) using double-float arithmetic.  */
@@ -339,9 +359,6 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
 
     RVV_DFADD_VF_VF2 (VFMV_VF_F (1.0f, vlen), t_hi, t_lo, t_hi, t_lo, vlen);
 
-    t_hi = RVV_LIBMVEC_IMPL_NAME (erfcf_scale_split, LMUL) (t_hi, q, vlen);
-    t_lo = RVV_LIBMVEC_IMPL_NAME (erfcf_scale_split, LMUL) (t_lo, q, vlen);
-
     /* Handle underflow: if d.x < -104, return 0.  */
     VBOOL underflow = __riscv_vmflt (x_hi, RVV_EXPF_MIN_INPUT_F,
                                      vlen);
@@ -360,6 +377,10 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
   x_lo = VMERGE_VVM_F (xu_lo, x_lo, o1, vlen);
 
   VFLOAT sum = VFADD_VV (x_hi, x_lo, vlen);
+  /* Apply the power of two after the 1/a product.  Scaling the exponential
+     first would round a subnormal twice and discard its product residual.  */
+  sum = RVV_LIBMVEC_IMPL_NAME (erfcf_scale_split, LMUL)
+    (sum, exp_scale, vlen);
   vy = VMERGE_VVM_F (VFMV_VF_F (0.0f, vlen), sum, o3, vlen);
 
   /* erfc(-|x|) = 2 - erfc(|x|).  */
