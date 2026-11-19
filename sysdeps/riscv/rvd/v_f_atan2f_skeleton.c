@@ -55,6 +55,15 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT vy, VFLOAT vx, size_t vlen)
   special_args = __riscv_vmor (special_args, x_is_zero, vlen);
   special_args = __riscv_vmor (special_args, y_is_zero, vlen);
   special_args = __riscv_vmor (special_args, any_nan, vlen);
+
+  /* A tiny x normally requires scaling both arguments by 2^24.  If y is
+     huge, that would overflow, although x/y is already too small to
+     change the rounded axis result.  Handle these finite lanes up front.  */
+  VBOOL tiny_x = __riscv_vmsltu (ax_bits, 0x00200000, vlen);
+  VBOOL huge_y = __riscv_vmsgeu (ay_bits, 0x73000000, vlen);
+  VBOOL round_to_axis = __riscv_vmand (tiny_x, huge_y, vlen);
+  round_to_axis = __riscv_vmandn (round_to_axis, special_args, vlen);
+  special_args = __riscv_vmor (special_args, round_to_axis, vlen);
 #if defined(COMPILE_FOR_ATAN2PI)
   /* atan2pif has exact normalized results for finite equal magnitudes:
      +/-1/4 when x is positive and +/-3/4 when x is negative.  Keep those
@@ -104,6 +113,7 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT vy, VFLOAT vx, size_t vlen)
                                    vlen);
 #endif
   VBOOL x_only_zero = __riscv_vmandn (x_is_zero, y_is_zero, vlen);
+  x_only_zero = __riscv_vmor (x_only_zero, round_to_axis, vlen);
   r_special = __riscv_vmerge (r_special, r_xzero, x_only_zero, vlen);
 
 #if defined(COMPILE_FOR_ATAN2PI)
@@ -164,8 +174,10 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT vy, VFLOAT vx, size_t vlen)
       /* Do not compute discarded products in non-tiny lanes: a large finite
          operand times 2^24 can otherwise raise overflow/inexact before the
          result is selected away.  */
-      vx = VFMUL_VF_M (tiny, vx, RVV_F32_RATIO_SCALE_F, vlen);
-      vy = VFMUL_VF_M (tiny, vy, RVV_F32_RATIO_SCALE_F, vlen);
+      VFLOAT scaled_x = VFMUL_VF_M (tiny, vx, RVV_F32_RATIO_SCALE_F, vlen);
+      VFLOAT scaled_y = VFMUL_VF_M (tiny, vy, RVV_F32_RATIO_SCALE_F, vlen);
+      vx = __riscv_vmerge (vx, scaled_x, tiny, vlen);
+      vy = __riscv_vmerge (vy, scaled_y, tiny, vlen);
       ax = __riscv_vfabs (vx, vlen);
     }
 
@@ -180,6 +192,43 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT vy, VFLOAT vx, size_t vlen)
     (r_hi, r_lo, VFMV_VF (RVV_ONE_OVER_PI_F, vlen),
      VFMV_VF (RVV_ONE_OVER_PI_LO_F, vlen), scaled_hi, scaled_lo, vlen);
   VFLOAT r = VFADD_VV (scaled_hi, scaled_lo, vlen);
+
+  /* For tiny positive-x angles, atan(y/x) differs negligibly from y/x.
+     Form that ratio in a scaled normal range so neither its division
+     residual nor the 1/pi product residual underflows before rounding.  */
+  VUINT x_exponent = __riscv_vsrl (ax_bits, 23, vlen);
+  VUINT y_exponent = __riscv_vsrl (ay_bits, 23, vlen);
+  VBOOL tiny_angle = __riscv_vmsgtu
+    (x_exponent, __riscv_vadd (y_exponent, 96, vlen), vlen);
+  tiny_angle = __riscv_vmandn (tiny_angle, x_sign, vlen);
+  tiny_angle = __riscv_vmandn (tiny_angle, special_args, vlen);
+  if (__riscv_vcpop (tiny_angle, vlen) > 0)
+    {
+      VFLOAT numerator = VFMERGE_VFM
+        (vy_orig, fp_posZero, __riscv_vmnot (tiny_angle, vlen), vlen);
+      numerator = __riscv_vfmul (__riscv_vfabs (numerator, vlen),
+                                0x1p64f, vlen);
+      VUINT denominator_bits = __riscv_vor
+        (__riscv_vand (ax_bits, 0x007fffff, vlen), 0x3f800000, vlen);
+      VFLOAT denominator = U_AS_F (denominator_bits);
+      VFLOAT ratio_hi, ratio_lo;
+      RVV_DFDIV_VF2_VF2
+        (numerator, VFMV_VF (0.0f, vlen), denominator,
+         VFMV_VF (0.0f, vlen), ratio_hi, ratio_lo, vlen);
+      RVV_DFMUL_VF2_VF2
+        (ratio_hi, ratio_lo, VFMV_VF (RVV_ONE_OVER_PI_F, vlen),
+         VFMV_VF (RVV_ONE_OVER_PI_LO_F, vlen), scaled_hi, scaled_lo, vlen);
+      VFLOAT scale = U_AS_F (__riscv_vsll
+        (__riscv_vrsub (x_exponent, 318, vlen), 23, vlen));
+      /* The exponent expression is bounded only for tiny_angle lanes.
+         Keep inactive products finite, including x with exponent 63.  */
+      scale = __riscv_vmerge (VFMV_VF (1.0f, vlen), scale, tiny_angle,
+                              vlen);
+      VFLOAT tiny_result = __riscv_vfmul
+        (__riscv_vfadd (scaled_hi, scaled_lo, vlen), scale, vlen);
+      tiny_result = __riscv_vfmul (tiny_result, 0x1p-128f, vlen);
+      r = __riscv_vmerge (r, tiny_result, tiny_angle, vlen);
+    }
 #else
   VFLOAT r = VFADD_VV (r_hi, r_lo, vlen);
 #endif
