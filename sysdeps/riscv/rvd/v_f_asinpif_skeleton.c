@@ -165,28 +165,31 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
     y_lo = VFADD_VV (t, t_lo, vlen);
   }
 
-  /* Select the reconstruction for small/large ranges. */
-  VFLOAT small_result = __riscv_vfadd (u, x_hi, vlen);
-  VFLOAT large_result = __riscv_vfmul
-    (__riscv_vfadd (y_hi, y_lo, vlen), RVV_TWO_F, vlen);
-  VFLOAT asin_value = __riscv_vmerge (large_result, small_result,
-                                      x_lt_half, vlen);
+  /* Select the reconstruction for small/large ranges.  Keep its low part
+     through the pi composition: collapsing asin to one float first creates
+     occasional one-ULP errors in the normalized result.  */
+  VFLOAT small_hi, small_lo;
+  RVV_DFADD_VF_VF (x_hi, u, small_hi, small_lo, vlen);
+  VFLOAT large_hi, large_lo;
+  RVV_DFSCALE_VF2_VF
+    (y_hi, y_lo, VFMV_VF (RVV_TWO_F, vlen), large_hi, large_lo, vlen);
+  VFLOAT asin_hi = __riscv_vmerge (large_hi, small_hi, x_lt_half, vlen);
+  VFLOAT asin_lo = __riscv_vmerge (large_lo, small_lo, x_lt_half, vlen);
 
   /* SLEEF's vmulsign applies the input sign after the positive finite
      reconstruction.  Keep the original input because vx is sanitized for
      exceptional lanes.  */
-  asin_value = __riscv_vfsgnjx (asin_value, x, vlen);
+  asin_hi = __riscv_vfsgnjx (asin_hi, x, vlen);
+  asin_lo = __riscv_vfsgnjx (asin_lo, x, vlen);
 
-  /* Target-side normalized-pi composition: collapse the source asin result
-     first, then apply the split 1/pi product exactly as the source-derived
-     _original comparator does.  */
+  /* Target-side normalized-pi composition.  Multiplying both double-float
+     pairs retains the asin residual until the final rounding.  */
   VFLOAT prod_hi, prod_lo;
-  RVV_DFMUL_VF_VF
-    (asin_value, VFMV_VF (RVV_ONE_OVER_PI_F, vlen), prod_hi, prod_lo,
-     vlen);
-  prod_lo = __riscv_vfadd
-    (prod_lo, __riscv_vfmul (asin_value, RVV_ONE_OVER_PI_LO_F, vlen),
-     vlen);
+  RVV_DFMUL_VF2_VF2
+    (asin_hi, asin_lo,
+     VFMV_VF (RVV_ONE_OVER_PI_F, vlen),
+     VFMV_VF (RVV_ONE_OVER_PI_LO_F, vlen),
+     prod_hi, prod_lo, vlen);
   vy = __riscv_vfadd (prod_hi, prod_lo, vlen);
 
   /* Repair signed zero after the split product collapse. */
