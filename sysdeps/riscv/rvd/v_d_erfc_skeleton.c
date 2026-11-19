@@ -194,7 +194,9 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
   vy = __riscv_vfcvt_f (p, vlen);
   FAST_LDEXP (vy, n, vlen);
 
-  VBOOL x_is_neg = __riscv_vmflt (vx_orig, fp_posZero, vlen);
+  /* Compare only sanitized inputs; the final merge restores NaNs.  */
+  VFLOAT vx_cmp = __riscv_vfmerge (vx_orig, fp_posZero, special_args, vlen);
+  VBOOL x_is_neg = __riscv_vmflt (vx_cmp, fp_posZero, vlen);
   vy = __riscv_vmerge (vy, vz, x_is_neg, vlen);
   vy = __riscv_vmerge (vy, vy_special, special_args, vlen);
 
