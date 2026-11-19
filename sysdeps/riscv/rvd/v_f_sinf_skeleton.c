@@ -86,15 +86,20 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
       vx = VFMERGE_VFM (vx, fp_posZero_f, special_args, vlen);
     }
 
-  /* Direct SLEEF xsinf_u1 finite graph.  */
+  /* Keep large finite lanes out of the short reduction and its integer
+     conversion.  The table reduction below still consumes the full vx.  */
+  VBOOL g = __riscv_vmflt
+    (__riscv_vfabs (vx, vlen), RVV_TRIG_RANGE_MAX2, vlen);
+  VFLOAT vx_fast = VFMERGE_VFM
+    (vx, fp_posZero_f, __riscv_vmnot (g, vlen), vlen);
   VFLOAT rounded_product = RVV_LIBMVEC_IMPL_NAME
     (rvv_vrint_f32, LMUL)
-    (VFMUL_VF (vx, RVV_ONE_OVER_PI_F, vlen), vlen);
+    (VFMUL_VF (vx_fast, RVV_ONE_OVER_PI_F, vlen), vlen);
   VINT q = RVV_VFCVT_X_F_RNE (rounded_product, vlen);
   VFLOAT u = __riscv_vfcvt_f (q, vlen);
 
   VFLOAT v = VFMADD_VV
-    (u, VFMV_VF_F (RVV_TRIG_NEG_PI_A2_F, vlen), vx, vlen);
+    (u, VFMV_VF_F (RVV_TRIG_NEG_PI_A2_F, vlen), vx_fast, vlen);
   VFLOAT s_hi, s_lo;
   RVV_DFADD2_VF_VF
     (v, VFMUL_VF (u, RVV_TRIG_NEG_PI_B2_F, vlen), s_hi, s_lo, vlen);
@@ -102,8 +107,6 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
     (s_hi, s_lo, VFMUL_VF (u, RVV_TRIG_NEG_PI_C2_F, vlen),
      s_hi, s_lo, vlen);
 
-  VBOOL g = __riscv_vmflt
-    (__riscv_vfabs (vx, vlen), RVV_TRIG_RANGE_MAX2, vlen);
   if (__riscv_vcpop (g, vlen) != vlen)
     {
       VFLOAT rem_hi, rem_lo;
