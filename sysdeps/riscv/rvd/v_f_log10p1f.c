@@ -19,6 +19,4 @@
 #define LIBMVEC_TYPE float
 #define LIBMVEC_FUNC log10p1f
 #define LIBMVEC_IMPL "v_f_log10p1f_skeleton.c"
-/* Shared components for this translation unit and all LMUL instances.  */
-#define RVV_NEED_F32_LOG10_CORE 1
 #include "v_math_importer.h"
