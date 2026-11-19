@@ -129,9 +129,9 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
   VFLOAT r_head = U_AS_F (__riscv_vand (F_AS_U (r), mask_r_head, vlen));
   VFLOAT r_tail = __riscv_vfsub (r, r_head, vlen);
 
-  UINT exp_m1 = 1;
-  exp_m1 = (exp_m1 << 52);
-  VFLOAT r_prime = U_AS_F (__riscv_vsub (F_AS_U (r), exp_m1, vlen));
+  /* Halving by exponent subtraction maps zero to a nonfinite value.
+     Multiplication also preserves zero and subnormal reduced arguments.  */
+  VFLOAT r_prime = __riscv_vfmul (r, 0x1.0p-1, vlen);
 
   VFLOAT ONE = VFMV_VF (fp_posOne, vlen);
   VFLOAT cos_hi = __riscv_vfnmsac (ONE, r, r_prime, vlen);
