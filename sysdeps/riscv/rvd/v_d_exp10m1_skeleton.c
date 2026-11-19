@@ -116,7 +116,14 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
   VUINT scale_bits = __riscv_vluxei64 (data->exp_data, ind, vlen);
   VUINT tail_bits = __riscv_vluxei64 (data->exp_tail, ind, vlen);
   VUINT e = __riscv_vsll (u, RVV_EXP10M1_SCALE_SHIFT, vlen);
-  VFLOAT scale = U_AS_F (__riscv_vadd (scale_bits, e, vlen));
+  VUINT reconstructed_scale_bits = __riscv_vadd (scale_bits, e, vlen);
+  VBOOL use_special = __riscv_vmfge
+    (abs_x, RVV_EXP10M1_SPECIAL_BOUND_D, vlen);
+  /* The raw bits may encode Inf or NaN near the upper exponent limit.
+     Keep them for integer-only special rescaling, and substitute a finite
+     value before the ordinary compensated reconstruction touches them.  */
+  VFLOAT scale = VFMERGE_VFM
+    (U_AS_F (reconstructed_scale_bits), fp_posOne, use_special, vlen);
   VFLOAT tail = U_AS_F (tail_bits);
 
   /* scalem1 = scale - 1, use a lookup table for small |x|.  */
@@ -136,25 +143,40 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
       scalem1 = __riscv_vmerge (scalem1, lookup, is_small, vlen);
     }
 
-  /* y = (scale - 1) + scale * p.  */
-  vy = __riscv_vfmadd (scale, p, scalem1, vlen);
-  /* Apply tail correction: for non-small x, scalem1 is computed from the head
-     only and needs the missing scale_tail term; for small x, scalem1 already
-     comes from a high-precision lookup table.  */
+  /* Preserve the scale-minus-one and product residuals until the final
+     reconstruction.  The small table already contains the scale tail.  */
+  VFLOAT sm1_hi, sm1_lo;
+  RVV_DFADD2_VF_VF
+    (scale, VFMV_VF (fp_negOne, vlen), sm1_hi, sm1_lo, vlen);
+  sm1_lo = VFMERGE_VFM (sm1_lo, fp_posZero, is_small, vlen);
+  VFLOAT product_hi = __riscv_vfmul (scale, p, vlen);
+  VFLOAT product_lo = __riscv_vfmsub (scale, p, product_hi, vlen);
+  VFLOAT result_hi, result_lo;
+  RVV_DFADD2_VF_VF (scalem1, product_hi, result_hi, result_lo, vlen);
+  result_lo = __riscv_vfadd (result_lo, product_lo, vlen);
+  result_lo = __riscv_vfadd (result_lo, sm1_lo, vlen);
   VFLOAT scale_tail = __riscv_vfmul (scale, tail, vlen);
-  vy = __riscv_vfmadd (scale_tail, p, vy, vlen);
-  VFLOAT vy_tail_added = __riscv_vfadd (vy, scale_tail, vlen);
-  vy = __riscv_vmerge (vy_tail_added, vy, is_small, vlen);
+  VFLOAT tail_base = VFMERGE_VFM (scale_tail, fp_posZero, is_small, vlen);
+  VFLOAT tail_correction = __riscv_vfmadd (scale_tail, p, tail_base, vlen);
+  result_lo = __riscv_vfadd (result_lo, tail_correction, vlen);
+  vy = __riscv_vfadd (result_hi, result_lo, vlen);
 
   /* Special path for very large |x| to avoid overflow in intermediate
      computations near the limit.  */
-  VBOOL use_special = __riscv_vmfge (abs_x, RVV_EXP10M1_SPECIAL_BOUND_D, vlen);
   if (__riscv_vcpop (use_special, vlen) > 0)
     {
       VBOOL not_special = __riscv_vmnot (use_special, vlen);
       VFLOAT n_sc = VFMERGE_VFM (n_flt, fp_posZero, not_special, vlen);
-      VFLOAT scale_sc = VFMERGE_VFM (scale, fp_posOne, not_special, vlen);
+      VFLOAT scale_sc = VFMERGE_VFM
+        (U_AS_F (reconstructed_scale_bits), fp_posOne, not_special, vlen);
       VFLOAT p_sc = VFMERGE_VFM (p, fp_posZero, not_special, vlen);
+      VFLOAT tail_sc = VFMERGE_VFM (tail, fp_posZero, not_special, vlen);
+      /* Reconstruct the table head and its relative tail independently of
+         the ordinary path: (1 + p) * (1 + tail) - 1.  Apply the small
+         correction before the final FMA and power-of-two scaling.  */
+      VFLOAT special_correction
+        = __riscv_vfmadd (tail_sc, p_sc, tail_sc, vlen);
+      p_sc = __riscv_vfadd (p_sc, special_correction, vlen);
 
       VBOOL n_neg = __riscv_vmflt (n_sc, fp_posZero, vlen);
       VUINT b = __riscv_vmerge (VMVU_VX (0, vlen),
@@ -205,10 +227,11 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
         VINT n = __riscv_vfcvt_x (flt_n, vlen);
         flt_n = __riscv_vfcvt_f (n, vlen);
 
-        VFLOAT r_tmp = __riscv_vfnmsac (t_expm1, RVV_LN2_HI_D, flt_n, vlen);
-        VFLOAT r = __riscv_vfnmsub (flt_n, RVV_LN2_LO_D, r_tmp, vlen);
-        VFLOAT r_lo = __riscv_vfsub (r_tmp, r, vlen);
-        r_lo = __riscv_vfnmsac (r_lo, RVV_LN2_LO_D, flt_n, vlen);
+        VFLOAT q_l2_hi = __riscv_vfmul (flt_n, -RVV_LN2_HI_D, vlen);
+        VFLOAT r, r_lo;
+        RVV_DFADD2_VF2_VF (t_hi, t_lo, q_l2_hi, r, r_lo, vlen);
+        VFLOAT q_l2_lo = __riscv_vfmul (flt_n, -RVV_LN2_LO_D, vlen);
+        RVV_DFADD2_VF2_VF (r, r_lo, q_l2_lo, r, r_lo, vlen);
         /* r is the reduced argument in working precision; but r + r_lo is extra
            precise exp(r+r_lo) is 1 + (r+r_lo) + (r+r_lo)^2/2 + r^3 * polynomial(r)
            1 + r + r^2/2 + (r_lo + r * r_lo) + r^3 * polynomial(r).  */
@@ -259,10 +282,11 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
         /* Compute A + a + P_head + P_tail + r_lo + r^3 * poly.  */
         P_tail = __riscv_vfadd (P_tail, a, vlen);
         P_tail = __riscv_vfadd (P_tail, r_lo, vlen);
+        VFLOAT result_hi, result_lo;
+        RVV_DFADD2_VF_VF (P_head, A, result_hi, result_lo, vlen);
+        P_tail = __riscv_vfadd (P_tail, result_lo, vlen);
         poly = __riscv_vfmadd (poly, r_cube, P_tail, vlen);
-        P_head = __riscv_vfadd (P_head, poly, vlen);
-
-        y_expm1 = __riscv_vfadd (P_head, A, vlen);
+        y_expm1 = __riscv_vfadd (result_hi, poly, vlen);
         /* y_expm1 is now exp(r) - 1 accurately.  */
 
         /* Need to compute 2^n * exp(r).  */
