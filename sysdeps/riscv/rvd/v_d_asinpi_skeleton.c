@@ -47,10 +47,13 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
   if (nb_special_args > 0)
     {
       VFLOAT x_tmp = __riscv_vfsgnj (vx_orig, fp_posOne, vlen);
-      VBOOL abs_x_1 = __riscv_vmand (
-          special_args, __riscv_vmfeq (x_tmp, fp_posOne, vlen), vlen);
+      /* Classify by bits so a quiet NaN does not raise invalid.  The
+         following addition quiets signaling NaNs and domain errors.  */
+      VUINT abs_bits = F_AS_U (x_tmp);
+      VBOOL abs_x_1 = __riscv_vmseq (abs_bits, 0x3ff0000000000000ULL, vlen);
       VBOOL abs_x_gt1 = __riscv_vmand (
-          special_args, __riscv_vmfgt (x_tmp, fp_posOne, vlen), vlen);
+          __riscv_vmsgtu (abs_bits, 0x3ff0000000000000ULL, vlen),
+          __riscv_vmsleu (abs_bits, 0x7ff0000000000000ULL, vlen), vlen);
 
       /* For |x| > 1, return NaN.  */
       x_tmp = __riscv_vfmerge (x_tmp, fp_sNaN, abs_x_gt1, vlen);
@@ -97,7 +100,8 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
   /* Only the x > 1/2 path needs sqrt/reciprocal work.  */
   VFLOAT sqrt_s = __riscv_vfsqrt (x_gt_half, s, vlen);
   VFLOAT delta = __riscv_vfnmsub (x_gt_half, sqrt_s, sqrt_s, s, vlen);
-  delta = __riscv_vfmul (x_gt_half, delta, __riscv_vfrec7 (s, vlen), vlen);
+  delta = __riscv_vfmul (
+      x_gt_half, delta, __riscv_vfrec7 (x_gt_half, s, vlen), vlen);
   delta = __riscv_vfmul (x_gt_half, delta, sqrt_s, vlen);
   delta = __riscv_vfmul (x_gt_half, delta, 0x1.0p-1, vlen);
   sqrt_s = __riscv_vmerge (VFMV_VF (0.0, vlen), sqrt_s, x_gt_half, vlen);
