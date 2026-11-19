@@ -80,11 +80,25 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
       VBOOL id_mask;
       IDENTIFY (vclass, class_negInf, id_mask, vlen);
       vx = __riscv_vfmerge (vx, fp_posZero, id_mask, vlen);
-      vy_special = __riscv_vfadd (special_args, vx, vx, vlen);
+      VFLOAT special_value = __riscv_vfadd (special_args, vx, vx, vlen);
+      vy_special = __riscv_vmerge (vy_special, special_value,
+                                   special_args, vlen);
       vx = __riscv_vfmerge (vx, fp_posZero, special_args, vlen);
     }
 
-  vy_special = __riscv_vfmerge (vy_special, fp_posInf, overflow, vlen);
+  /* Generate the finite range results arithmetically so their required
+     overflow/underflow and inexact flags survive the final special merge.  */
+  if (__riscv_vcpop (range_args, vlen) > 0)
+    {
+      VFLOAT range_value = VFMV_VF (RVV_FLT_MAX_F, vlen);
+      range_value = VFMUL_VF_M (overflow, range_value, 2.0f, vlen);
+      vy_special = VMERGE_VVM_F (vy_special, range_value, overflow, vlen);
+
+      range_value = VFMV_VF (RVV_FLT_MIN_F, vlen);
+      range_value = VFMUL_VF_M
+        (underflow, range_value, RVV_FLT_MIN_F, vlen);
+      vy_special = VMERGE_VVM_F (vy_special, range_value, underflow, vlen);
+    }
 
   VBOOL special_total = __riscv_vmor (special_args, range_args, vlen);
   vx = __riscv_vfmerge (vx, fp_posZero, range_args, vlen);
