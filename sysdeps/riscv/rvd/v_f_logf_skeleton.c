@@ -64,9 +64,9 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
     vx = VMERGE_VVM_F (vx, vx_normalized, id_mask, vlen);
   }
 
-  /* Range reduction: multiply by 4/3 */
-  VFLOAT vx_adj = __riscv_vfmul (vx, 0x1.555556p0f, vlen);
-  VUINT ix_adj = F_AS_U (vx_adj);
+  /* Select the exponent of x*4/3 without an overflowing product.
+     The mantissa carry occurs exactly at the 1.5 significand boundary.  */
+  VUINT ix_adj = __riscv_vadd (F_AS_U (vx), 0x00400000, vlen);
 
   /* Extract exponent e - keep as integer, don't convert to float yet! */
   VINT e = U_AS_I (__riscv_vsrl (ix_adj, MAN_LEN, vlen));
@@ -80,7 +80,8 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
 
   /* Float-float division: x = (m-1)/(m+1) as (x_hi, x_lo) */
   VFLOAT num = __riscv_vfsub (m, 1.0f, vlen);
-  VFLOAT den = __riscv_vfadd (m, 1.0f, vlen);
+  VFLOAT den, den_lo;
+  RVV_DFADD2_VF_VF (VFMV_VF (1.0f, vlen), m, den, den_lo, vlen);
 
   VFLOAT r = __riscv_vfrec7 (den, vlen);
   VFLOAT two = VFMV_VF (2.0f, vlen);
@@ -90,6 +91,7 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
 
   VFLOAT x_hi = __riscv_vfmul (num, r, vlen);
   VFLOAT residual = __riscv_vfnmsac (num, x_hi, den, vlen);
+  residual = __riscv_vfnmsac (residual, x_hi, den_lo, vlen);
   VFLOAT x_lo = __riscv_vfmul (residual, r, vlen);
 
   /* x2 = x_hi*x_hi
@@ -108,20 +110,20 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
 
   VFLOAT ef = __riscv_vfcvt_f (e, vlen);
 
-  VFLOAT s_hi = __riscv_vfmul (ef, RVV_LN2_HI_F, vlen);
-  VFLOAT s_lo = __riscv_vfmul (ef, RVV_LN2_LO_F, vlen);
-
-  /* Compact dfadd: s + 2*x + poly_tail
-     sum_hi = s_hi + 2*x_hi
-     sum_lo = (s_hi - sum_hi) + 2*x_hi + s_lo + 2*x_lo + poly_tail
-  */
-  VFLOAT sum_hi = __riscv_vfadd (s_hi, __riscv_vfadd (x_hi, x_hi, vlen), vlen);
-  VFLOAT err = __riscv_vfsub (s_hi, sum_hi, vlen);
-  VFLOAT sum_lo = __riscv_vfadd (err, __riscv_vfadd (x_hi, x_hi, vlen), vlen);
-  sum_lo = __riscv_vfadd (sum_lo, s_lo, vlen);
-  sum_lo = __riscv_vfadd (sum_lo, __riscv_vfadd (x_lo, x_lo, vlen), vlen);
-  sum_lo = __riscv_vfadd (sum_lo, poly_tail, vlen);
-  vy = __riscv_vfadd (sum_hi, sum_lo, vlen);
+  /* Retain both the denominator residual and the rounded e*ln2 product
+     residual through the source-shaped float-pair reconstruction.  */
+  VFLOAT s_hi, s_lo;
+  RVV_DFMUL_VF2_VF
+    (VFMV_VF (RVV_LN2_HI_F, vlen), VFMV_VF (RVV_LN2_LO_F, vlen),
+     ef, s_hi, s_lo, vlen);
+  VFLOAT two_x_hi, two_x_lo;
+  RVV_DFSCALE_VF2_VF
+    (x_hi, x_lo, VFMV_VF (2.0f, vlen), two_x_hi, two_x_lo, vlen);
+  RVV_DFADD_VF2_VF2
+    (s_hi, s_lo, two_x_hi, two_x_lo, s_hi, s_lo, vlen);
+  RVV_DFADD_VF2_VF2_VF
+    (s_hi, s_lo, poly_tail, s_hi, s_lo, vlen);
+  vy = __riscv_vfadd (s_hi, s_lo, vlen);
 
   vy = VMERGE_VVM_F (vy, vy_special, special_args, vlen);
 
