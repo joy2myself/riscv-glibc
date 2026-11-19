@@ -125,10 +125,11 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
   /* Compute A + a + P_head + P_tail + r_lo + r^3 * poly */
   P_tail = __riscv_vfadd (P_tail, a, vlen);
   P_tail = __riscv_vfadd (P_tail, r_lo, vlen);
+  VFLOAT result_hi, result_lo;
+  RVV_DFADD2_VF_VF (P_head, A, result_hi, result_lo, vlen);
+  P_tail = __riscv_vfadd (P_tail, result_lo, vlen);
   poly = __riscv_vfmadd (poly, r_cube, P_tail, vlen);
-  P_head = __riscv_vfadd (P_head, poly, vlen);
-
-  vy = __riscv_vfadd (P_head, A, vlen);
+  vy = __riscv_vfadd (result_hi, poly, vlen);
   /* vy is now exp(r) - 1 accurately. */
 
   /* Need to compute 2^n * exp(r). */
