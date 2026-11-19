@@ -79,9 +79,9 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
       vx = VMERGE_VVM_F (vx, vx_normalized, id_mask, vlen);
     }
 
-  /* Range reduction: multiply by 4/3 */
-  VFLOAT vx_adj = __riscv_vfmul (vx, RVV_LOG_INV_075_F, vlen);
-  VUINT ix_adj = F_AS_U (vx_adj);
+  /* Select the exponent of x*4/3 with an equivalent mantissa carry.
+     A floating product would overflow for large finite inputs.  */
+  VUINT ix_adj = __riscv_vadd (F_AS_U (vx), 0x00400000, vlen);
 
   /* Extract exponent e */
   VINT e = U_AS_I (__riscv_vsrl (ix_adj, MAN_LEN, vlen));
