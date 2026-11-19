@@ -1,7 +1,6 @@
 /* Single-precision vector logp1f function.
-   logp1f(x) evaluates a logarithm after rounding 1 + x to binary32.
+   logp1f(x) computes log(1 + x) from the original input.
 
-   The rounded transform is distinct from a compensated log1pf algorithm.
    Its logarithm kernel uses the SLEEF xlogf_u1 polynomial with target-side
    float-pair arithmetic and entry exception handling.
 
@@ -32,11 +31,12 @@
 # error "V_MATH_FUNC must be defined for RVV libmvec skeleton"
 #endif
 
-/* Evaluate the rounded-input logarithm composition.  */
+/* Evaluate the log1p reduction.  */
 static VFLOAT
 RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
 {
   VFLOAT vx = x;
+  VFLOAT x_core = x;
   VFLOAT vy, vy_special;
   VBOOL special_args;
   VINT n_adjust, e_adjust;
@@ -61,6 +61,7 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
       IDENTIFY (vclass, 0x39F, special_args, vlen);
       vy_special = VFREC7_M (special_args, vx, vlen);
       vy_special = VFADD_VV_M (special_args, vy_special, vx, vlen);
+      x_core = VFMERGE_VFM (x_core, 0.0f, special_args, vlen);
       vx = VFMERGE_VFM (vx, fp_posOne_f, special_args, vlen);
       IDENTIFY (vclass, class_posDenorm, id_mask, vlen);
       n_adjust = VMERGE_VXM_I (n_adjust, 64, id_mask, vlen);
@@ -69,9 +70,18 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
       vx = VMERGE_VVM_F (vx, vx_normalized, id_mask, vlen);
     }
 
+  /* Compute 1+x as vx + u so the logarithm kernel can retain the rounding
+     residual from the addition.  */
+  VFLOAT first = __riscv_vfmax (x_core, 1.0f, vlen);
+  VFLOAT second = __riscv_vfmin (x_core, 1.0f, vlen);
+  VFLOAT u = __riscv_vfsub (first, vx, vlen);
+  u = __riscv_vfadd (u, second, vlen);
+
   /* Scale large finite rounded inputs to avoid spurious overflow in
      vx * (4/3). */
   VBOOL adjust_large = __riscv_vmfge (vx, RVV_LOG_LARGE_INPUT_F, vlen);
+  /* The residual is below float result precision on this scaled path.  */
+  u = VFMERGE_VFM (u, 0.0f, adjust_large, vlen);
   e_adjust = VMVI_VX_F (0, vlen);
   e_adjust = __riscv_vmerge (e_adjust, 4, adjust_large, vlen);
   vx = __riscv_vfmul (
@@ -90,14 +100,18 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
 
   VINT e_core = __riscv_vsub (e, e_adjust, vlen);
   VINT neg_e = __riscv_vneg (e_core, vlen);
-  VFLOAT m = I_AS_F_F (
+  VFLOAT m_scaled = I_AS_F_F (
       __riscv_vadd (F_AS_I_F (vx), __riscv_vsll (neg_e, MAN_LEN_F, vlen), vlen));
+  VFLOAT t = I_AS_F_F (__riscv_vadd (
+      F_AS_I_F (VFMV_VF_F (1.0f, vlen)),
+      __riscv_vsll (neg_e, MAN_LEN_F, vlen), vlen));
+  VFLOAT m_lo = __riscv_vfmul (u, t, vlen);
   e = __riscv_vsub (e, n_adjust, vlen);
 
   VFLOAT num_hi, num_lo;
   VFLOAT den_hi, den_lo;
-  DFADD2_VF2_VF_S (m, VFMV_VF_F (0.0f, vlen), -1.0f, num_hi, num_lo, vlen);
-  DFADD2_VF2_VF_S (m, VFMV_VF_F (0.0f, vlen), 1.0f, den_hi, den_lo, vlen);
+  DFADD2_VF2_VF_S (m_scaled, m_lo, -1.0f, num_hi, num_lo, vlen);
+  DFADD2_VF2_VF_S (m_scaled, m_lo, 1.0f, den_hi, den_lo, vlen);
 
   VFLOAT x_hi, x_lo;
   DFDIV_VF2_VF2_VF2 (num_hi, num_lo, den_hi, den_lo, x_hi, x_lo, vlen);
@@ -125,6 +139,11 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
   RVV_DFADD_VF2_VF2_VF (s_hi, s_lo, poly_tail, s_hi, s_lo, vlen);
   vy = __riscv_vfadd (s_hi, s_lo, vlen);
 
+  /* Special inputs have already been replaced in x_core.  Comparing the
+     caller's qNaN here would raise invalid after preparing a quiet result.  */
+  VFLOAT abs_x = __riscv_vfabs (x_core, vlen);
+  VBOOL tiny_x = __riscv_vmflt (abs_x, 0x1.0p-24f, vlen);
+  vy = VMERGE_VVM_F (vy, x, tiny_x, vlen);
   vy = VMERGE_VVM_F (vy, vy_special, special_args, vlen);
 
   RESTORE_FRM;
