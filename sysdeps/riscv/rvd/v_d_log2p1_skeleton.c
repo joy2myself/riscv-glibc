@@ -67,12 +67,19 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
       vxp1 = __riscv_vfmerge (vxp1, 0x1.0p1, special_args, vlen);
     }
 
+  /* Preserve the rounding residual in 1+x.  */
+  VFLOAT first = __riscv_vfmax (vx, fp_posOne, vlen);
+  VFLOAT second = __riscv_vfmin (vx, fp_posOne, vlen);
+  VFLOAT u = __riscv_vfsub (first, vxp1, vlen);
+  u = __riscv_vfadd (u, second, vlen);
+
   /* Decompose 1+x = 2^n * (1/B) * (1 + r) */
   n_adjust = VMVI_VX (0, vlen);
   VFLOAT scale = VFMV_VF (fp_posOne, vlen);
   VBOOL adjust = __riscv_vmfge (vxp1, 0x1.0p1020, vlen);
   n_adjust = __riscv_vmerge (n_adjust, 4, adjust, vlen);
   scale = __riscv_vfmerge (scale, 0x1.0p-4, adjust, vlen);
+  u = __riscv_vfmul (u, scale, vlen);
   vxp1 = __riscv_vfmul (vxp1, scale, vlen);
 
   VINT n = U_AS_I (
@@ -96,8 +103,9 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
 
   VFLOAT r_hi = VFMV_VF (fp_posOne, vlen);
   r_hi = __riscv_vfmsac (r_hi, vxp1, B, vlen);
-  VFLOAT r = r_hi;
+  VFLOAT r = __riscv_vfmacc (r_hi, u, B, vlen);
   VFLOAT delta_r = __riscv_vfsub (r_hi, r, vlen);
+  delta_r = __riscv_vfmacc (delta_r, u, B, vlen);
 
   VFLOAT rsq = __riscv_vfmul (r, r, vlen);
   VFLOAT rcube = __riscv_vfmul (rsq, r, vlen);
@@ -122,13 +130,20 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
   VFLOAT a = __riscv_vfcvt_f (T_lo, vlen);
   a = __riscv_vfmul (a, 0x1.0p-63, vlen);
 
-  /* Compute (A + a) * (log2_hi + log2_lo) + (r + poly). */
-  VFLOAT delta_1 = __riscv_vfmul (A, RVV_LN2_LO_D, vlen);
-  delta_1 = __riscv_vfmadd (a, RVV_LN2_HI_D, delta_1, vlen);
-  poly = __riscv_vfadd (poly, delta_1, vlen);
-  poly = __riscv_vfadd (poly, r, vlen);
-  vy = __riscv_vfmadd (A, RVV_LN2_HI_D, poly, vlen);
-  vy = __riscv_vfmul (vy, RVV_LN2_INV_D, vlen);
+  /* Compute A + (a + (r + poly) * log2(e)) directly.  */
+  VFLOAT delta_1 = a;
+  delta_1 = __riscv_vfmacc (delta_1, RVV_LN2_INV_LO_D, r, vlen);
+  poly = __riscv_vfmadd (poly, RVV_LN2_INV_D, delta_1, vlen);
+  poly = __riscv_vfmacc (poly, RVV_LN2_INV_D, r, vlen);
+  vy = __riscv_vfadd (A, poly, vlen);
+
+  VFLOAT abs_x = __riscv_vfabs (vx, vlen);
+  VBOOL tiny_x = __riscv_vmflt (abs_x, 0x1.0p-54, vlen);
+  /* Only tiny finite lanes need this product.  Computing it for MAX would
+     raise overflow even though the ordinary logarithm result is finite.  */
+  VFLOAT tiny_result
+    = __riscv_vfmul (tiny_x, x, RVV_LN2_INV_D, vlen);
+  vy = __riscv_vmerge (vy, tiny_result, tiny_x, vlen);
 
   vy = __riscv_vmerge (vy, vy_special, special_args, vlen);
 
