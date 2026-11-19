@@ -92,7 +92,7 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
     }
 
   /* Evaluate the source-shaped acos graph before the 1/pi composition.  */
-  VFLOAT acos_value;
+  VFLOAT acos_hi, acos_lo;
   {
     VFLOAT abs_d = __riscv_vfabs (vx, vlen);
     VBOOL small = __riscv_vmflt (abs_d, 0.5f, vlen);
@@ -180,21 +180,19 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
     y_large_hi = __riscv_vmerge (y_large_hi, y_neg_hi, neg_large, vlen);
     y_large_lo = __riscv_vmerge (y_large_lo, y_neg_lo, neg_large, vlen);
 
-    VFLOAT y_hi = __riscv_vmerge (y_large_hi, y_small_hi, small, vlen);
-    VFLOAT y_lo = __riscv_vmerge (y_large_lo, y_small_lo, small, vlen);
-    acos_value = VFADD_VV (y_hi, y_lo, vlen);
+    acos_hi = __riscv_vmerge (y_large_hi, y_small_hi, small, vlen);
+    acos_lo = __riscv_vmerge (y_large_lo, y_small_lo, small, vlen);
   }
 
-  /* There is no SLEEF-native acospif operation graph.  Apply the target-side
-     split 1/pi composite only after collapsing the source-shaped acos result.
-     The clean special-case merge remains outside this finite core.  */
+  /* There is no SLEEF-native acospif operation graph.  Keep the source-shaped
+     acos residual through the target-side 1/pi composition, avoiding an
+     intermediate rounding before the final product.  */
   VFLOAT product_hi, product_lo;
-  RVV_DFMUL_VF_VF
-    (acos_value, VFMV_VF (RVV_ONE_OVER_PI_F, vlen),
+  RVV_DFMUL_VF2_VF2
+    (acos_hi, acos_lo,
+     VFMV_VF (RVV_ONE_OVER_PI_F, vlen),
+     VFMV_VF (RVV_ONE_OVER_PI_LO_F, vlen),
      product_hi, product_lo, vlen);
-  product_lo = VFADD_VV
-    (product_lo,
-     VFMUL_VF (acos_value, RVV_ONE_OVER_PI_LO_F, vlen), vlen);
   vy = VFADD_VV (product_hi, product_lo, vlen);
 
   /* ========================================================================
