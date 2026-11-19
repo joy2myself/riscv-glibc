@@ -137,7 +137,8 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
   poly = __riscv_vfadd (poly, r, vlen);
   vy = __riscv_vfmadd (A, RVV_LN2_HI_D, poly, vlen);
 
-  VFLOAT abs_x = __riscv_vfabs (x, vlen);
+  /* Raw NaNs must not reach the signaling tiny-input comparison.  */
+  VFLOAT abs_x = __riscv_vfabs (vx, vlen);
   VBOOL tiny_x = __riscv_vmflt (abs_x, 0x1.0p-54, vlen);
   vy = VMERGE_VVM_F (vy, x, tiny_x, vlen);
   vy = __riscv_vmerge (vy, vy_special, special_args, vlen);
