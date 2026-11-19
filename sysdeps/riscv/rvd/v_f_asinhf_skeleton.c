@@ -43,14 +43,20 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
   vx = x;
 
   VUINT vclass = __riscv_vfclass (vx, vlen);
-  VBOOL x_inf, x_nan, x_snan, x_subnormal, x_zero;
+  VBOOL x_inf, x_nan, x_snan, x_zero;
   IDENTIFY_F (vclass, class_Inf, x_inf, vlen);
   IDENTIFY_F (vclass, class_NaN, x_nan, vlen);
   IDENTIFY_F (vclass, class_sNaN, x_snan, vlen);
-  IDENTIFY_F (vclass, class_Subnormal, x_subnormal, vlen);
   IDENTIFY_F (vclass, class_Zero, x_zero, vlen);
 
-  special_args = __riscv_vmor (x_zero, x_subnormal, vlen);
+  /* For |x| < 2^-12, |asinh(x) - x| < |x|^3 / 6 < 0.5 ULP(x).
+     Avoid losing low bits in the pair logarithm's subnormal intermediates.
+     The FMA rounds to x in RNE and also raises inexact, and underflow when
+     required, without forming a separately rounded tiny product.  */
+  VBOOL x_tiny = __riscv_vmsltu (F_AS_U (ax), 0x39800000u, vlen);
+  x_tiny = __riscv_vmandn (x_tiny, x_zero, vlen);
+
+  special_args = __riscv_vmor (x_zero, x_tiny, vlen);
   special_args = __riscv_vmor (special_args, x_inf, vlen);
   special_args = __riscv_vmor (special_args, x_nan, vlen);
 
@@ -74,16 +80,14 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
       VFLOAT vy_inf = __riscv_vfadd (x_inf, vx, vx, vlen);
       vy_special = __riscv_vmerge (vy_special, vy_inf, x_inf, vlen);
 
+      VFLOAT vy_tiny = __riscv_vfmadd
+        (x_tiny, vx, -0x1p-25f, vx, vlen);
+      vy_special = __riscv_vmerge (vy_special, vy_tiny, x_tiny, vlen);
     }
 
-  /* No finite core lane remains for an all-zero/Inf/NaN vector.  Return the
-     already prepared results before normalization, reciprocal, or log work
-     can manufacture flags on discarded lanes.  Subnormal-only vectors are
-     deliberately not included: their scalar contract requires the core to
-     raise underflow/inexact.  */
-  VBOOL no_core_args = __riscv_vmor (x_zero, x_inf, vlen);
-  no_core_args = __riscv_vmor (no_core_args, x_nan, vlen);
-  if (__riscv_vcpop (no_core_args, vlen) == vlen)
+  /* Prepared tiny lanes already carry their required underflow/inexact.
+     Skip the finite core when every result has been prepared.  */
+  if (__riscv_vcpop (special_args, vlen) == vlen)
     {
       RESTORE_FRM;
       return vy_special;
@@ -159,8 +163,10 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
       (poly, x2_hi, VFMV_VF (RVV_LOGK2F_POLY3_F, vlen), vlen);
 
     VFLOAT e_flt = __riscv_vfcvt_f (e, vlen);
-    VFLOAT s_hi = __riscv_vfmul (e_flt, RVV_LN2_HI_F, vlen);
-    VFLOAT s_lo = __riscv_vfmul (e_flt, RVV_LN2_LO_F, vlen);
+    VFLOAT s_hi, s_lo;
+    RVV_DFMUL_VF2_VF
+      (VFMV_VF (RVV_LN2_HI_F, vlen),
+       VFMV_VF (RVV_LN2_LO_F, vlen), e_flt, s_hi, s_lo, vlen);
 
     VFLOAT two_x_hi, two_x_lo;
     DFSCALE_VF2_VF2_S (x_hi, x_lo, 2.0f, two_x_hi, two_x_lo, vlen);
@@ -236,18 +242,14 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
     (arg_hi, arg_lo, norm_hi, norm_lo, vlen);
 
   VFLOAT log_hi, log_lo;
-  VBOOL core_args = __riscv_vmnot (core_quarantine, vlen);
-  /* Evaluate the ordinary masked float-pair logarithm.  */
+  /* Evaluate the ordinary float-pair logarithm.  */
   {
     VFLOAT input_d_hi = norm_hi;
 
-    /* Extract exponent: e = ilogb(input_d_hi * (1/0.75)) */
-    /* Inactive lanes are sanitized to d=1.  Keep the first potentially
-       inexact normalization multiply masked so discarded special lanes do not
-       alter the caller's fenv state.  The masked-off value 1 then follows
-       an exact x=0/log(1) neutral path.  */
-    VFLOAT scaled = VFMUL_VF_M (core_args, input_d_hi, 1.0f / 0.75f, vlen);
-    VINT e = __riscv_vsra (F_AS_I (scaled), MAN_LEN, vlen);
+    /* Select the same exponent as multiplication by 4/3, using the mantissa
+       carry instead.  Quarantined lanes have d=1 and follow log(1) exactly.  */
+    VINT e_bits = __riscv_vadd (F_AS_I (input_d_hi), 0x00400000, vlen);
+    VINT e = __riscv_vsra (e_bits, MAN_LEN, vlen);
     e = __riscv_vsub (e, EXP_BIAS, vlen);
 
     /* Scale (input_d_hi, norm_lo) by 2^(-e) to get m in [0.75, 1.5) */
