@@ -50,6 +50,9 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
   VUINT vclass = __riscv_vfclass (vx_orig, vlen);
   VBOOL NaN_Inf;
   IDENTIFY_F (vclass, class_NaN | class_Inf, NaN_Inf, vlen);
+  /* Keep NaNs out of ordered comparisons.  One takes neither the tiny
+     nor the overflow branch; exceptional results still use vx_orig.  */
+  abs_x = __riscv_vfmerge (abs_x, fp_posOne_f, NaN_Inf, vlen);
 
   /* Overflow threshold for sinhf: log(2*FLT_MAX) ~= 89.415985.  */
   VBOOL overflow = __riscv_vmfgt
