@@ -135,11 +135,20 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
   x_is_int = __riscv_vmand (x_is_int, x_need_int_check, vlen);
   x_is_int = __riscv_vmor (x_is_int, x_abs_ge_2p52, vlen);
 
-  VBOOL x_lt_0_input = __riscv_vmflt (x, fp_posZero, vlen);
+  /* Classify the sign without comparing NaNs.  A floating less-than
+     comparison would raise invalid even for a quiet NaN.  */
+  VBOOL x_lt_0_input = __riscv_vmslt (F_AS_I (x), 0, vlen);
+  VUINT x_abs = __riscv_vand (x_u, 0x7fffffffffffffff, vlen);
+  VBOOL x_is_zero = __riscv_vmseq (x_abs, 0, vlen);
   VBOOL x_neg_int = __riscv_vmand (x_lt_0_input, x_is_int, vlen);
+  x_neg_int = __riscv_vmandn (x_neg_int, x_is_zero, vlen);
   if (__riscv_vcpop (x_neg_int, vlen) > 0)
     {
-      vy_special = __riscv_vfmerge (vy_special, fp_sNaN, x_neg_int, vlen);
+      /* Poles require both a quiet NaN result and the invalid flag.  */
+      VFLOAT pole_input = VFMV_VF (fp_sNaN, vlen);
+      VFLOAT pole_result
+        = __riscv_vfadd (x_neg_int, pole_input, pole_input, vlen);
+      vy_special = __riscv_vmerge (vy_special, pole_result, x_neg_int, vlen);
       special_args = __riscv_vmor (special_args, x_neg_int, vlen);
       vx = __riscv_vfmerge (vx, fp_posOne, x_neg_int, vlen);
       vx_orig = __riscv_vfmerge (vx_orig, fp_posOne, x_neg_int, vlen);
