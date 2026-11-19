@@ -97,8 +97,8 @@ RISC-V libmvec benchmarks:
 =========================
 
 The RVV generator builds one executable per routine.  Each executable measures
-the scalar provider first (where one exists), all clean vector variants, and
-all source-original variants (where supplied), in the same process.  The
+the scalar provider (where one exists), all clean vector variants, and all
+source-original variants (where supplied), in the same process.  The
 scalar provider is reported on stderr.  In particular the fast float routines
 compare with sinf/cosf/powf, and sincospi/sincospif compare with separate scalar
 sinpi/cospi calls.  These are comparison baselines, not same-named scalar
@@ -108,9 +108,24 @@ vector-only; their scalar comparison is N/A.
 A vector variant is measured only if its requested SIMD length fits the
 machine's VLEN and LMUL.  Unsupported variants are reported as SKIP on stderr
 and are absent from the timing JSON.  Counts and means for measured variants
-use complete SIMD lengths, never a truncated VL.  The benchmark still measures
-each implementation for all iterations before proceeding to the next; it is
-not an iteration-by-iteration interleaved benchmark.
+use complete SIMD lengths, never a truncated VL.  The input pool retains every
+source row and repeats rows at its end to fill a multiple of 64 elements.  The
+original row count and padding are reported on stderr.
+
+The RVV benchmark warms each supported implementation with 100 traversals of
+the shared input pool, then measures 20 paired rounds.  Each round runs every
+supported implementation for 10000 traversals, rotating and reversing their
+order between rounds.  Thus each implementation retains the total budget of
+200000 traversals and processes the same number of input elements.  Timing
+surrounds an entire block; input preparation and warmup are outside that block.
+The JSON protocol is paired-rotating-v1 and includes round_durations and
+round_elements so paired ratios and run variability can be recomputed.
+Other architectures retain their existing measurement loop.
+
+These measurements describe API throughput for the recorded input pool,
+including call and wrapper costs.  They do not measure a dependent instruction
+chain or prove correctness.  Keep the scalar provider, input distribution,
+hardware, library identity and correctness verdict with any reported ratio.
 
 Use the build-only target when cross-compiling.  To restrict it to libmvec,
 invoke make in the build directory as follows:

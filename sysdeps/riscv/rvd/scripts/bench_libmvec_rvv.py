@@ -56,6 +56,9 @@ static const struct variant variants[] = {{
 {variant_table}
 }};
 
+#define RVV_BENCH_PAIRED 1
+#define RVV_BENCH_ROUNDS 20
+
 #define NUM_VARIANTS (sizeof (variants) / sizeof (variants[0]))
 #define NUM_SAMPLES(i) ({nelems} / variants[i].stride)
 #define VARIANT(i) (variants[i].name)
@@ -71,7 +74,9 @@ static double volatile ret;
 /* The JSON timing schema has no baseline-description field.  Report the
    scalar provider on stderr, without changing timing units or JSON keys.  */
 #define BENCH_INIT() \
-  fprintf (stderr, "{func}: scalar baseline = {scalar_label}\n")
+  fprintf (stderr, "{func}: scalar baseline = {scalar_label}; " \
+           "protocol=paired-rotating-v1; rounds=20; original_rows={source_count}; " \
+           "measured_elements={nelems}; tail_padding={padding}\n")
 
 #include <bench-libmvec-skeleton.c>
 """
@@ -258,7 +263,15 @@ def _load_input_data(
     ]
     if not rows or any(len(row) != arity for row in rows):
         raise SystemExit("input row count does not match declared arity")
+    # Every variant processes precisely the same input count, including the
+    # largest ABI width.  Cycle only the incomplete final vector; retain all
+    # original rows and make the padding explicit in the generated source.
+    width = max(n for group in VARIANTS.values() for _, n in group)
+    count = len(rows)
+    rows += [rows[i % count] for i in range((-count) % width)]
     in_vals = list(zip(*rows))
+    config["source_input_count"] = count
+    config["padding"] = len(rows) - count
     in_data = ",\n".join(
         "{" + (", ".join(val for val in col) + "}") for col in in_vals
     )
@@ -487,6 +500,8 @@ def main(name: str):
         TEMPLATE.format(
             stype=stype,
             nelems=nelems,
+            source_count=func_config["source_input_count"],
+            padding=func_config["padding"],
             args_type=args_type,
             arg_fields=arg_fields,
             in_data=in_data,

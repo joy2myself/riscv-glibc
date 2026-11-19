@@ -68,7 +68,9 @@ class BenchGenerationTest(unittest.TestCase):
             for func in funcs:
                 with self.subTest(precision=precision, func=func):
                     config = bench._func_config(func)
-                    _, _, arity = bench._load_input_data(func, config)
+                    _, count, arity = bench._load_input_data(func, config)
+                    self.assertGreater(count, 0)
+                    self.assertEqual(count % 64, 0)
                     binary = {"atan2", "atan2f", "atan2pi", "atan2pif",
                               "hypot", "hypotf", "pow", "powf", "fastpowf"}
                     ret2 = {"sincos", "sincosf", "sincospi", "sincospif"}
@@ -79,6 +81,9 @@ class BenchGenerationTest(unittest.TestCase):
                     with contextlib.redirect_stdout(out):
                         bench.main(f"{precision}-{func}")
                     source = out.getvalue()
+                    self.assertIn("#define RVV_BENCH_PAIRED 1", source)
+                    self.assertIn("#define RVV_BENCH_ROUNDS 20", source)
+                    self.assertIn("tail_padding=", source)
                     entries = re.findall(r'  \{"([^\"]+)", (\d+), call_\d+, &in0, (\w+)\}', source)
                     names = [row[0] for row in entries]
                     offset = 0

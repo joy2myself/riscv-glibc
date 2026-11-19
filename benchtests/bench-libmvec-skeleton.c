@@ -53,6 +53,82 @@ main (int argc, char **argv)
   /* Begin function.  */
   json_attr_object_begin (&json_ctx, FUNCNAME);
 
+
+#ifdef RVV_BENCH_PAIRED
+  /* RVV variants share one input array.  Warm them before timing, then
+     rotate and reverse their order in paired rounds.  Each round processes
+     the same number of input elements for every supported implementation.
+     Other architectures retain the original benchmark protocol below.  */
+  _Static_assert (D_ITERS % RVV_BENCH_ROUNDS == 0,
+                  "paired rounds must divide the iteration budget");
+  const unsigned long block_iters = D_ITERS / RVV_BENCH_ROUNDS;
+  double durations[NUM_VARIANTS][RVV_BENCH_ROUNDS] = {0};
+  bool supported[NUM_VARIANTS];
+  unsigned int active = 0;
+  for (size_t v = 0; v < NUM_VARIANTS; v++)
+    {
+      supported[v] = VARIANT_SUPPORTED (v);
+      if (!supported[v])
+        {
+          fprintf (stderr, "SKIP %s: requested SIMD length is not supported\n",
+                   VARIANT (v));
+          continue;
+        }
+      if (NUM_SAMPLES (v) == 0)
+        {
+          fprintf (stderr, "FAIL %s: empty sample set\n", VARIANT (v));
+          return 1;
+        }
+      ++active;
+      for (k = 0; k < 100; k++)
+        for (i = 0; i < NUM_SAMPLES (v); i++)
+          BENCH_FUNC (v, i);
+    }
+  if (active == 0)
+    return 77;
+
+  for (size_t round = 0; round < RVV_BENCH_ROUNDS; round++)
+    for (size_t position = 0; position < NUM_VARIANTS; position++)
+      {
+        size_t v = (round + (round % 2 ? NUM_VARIANTS - position
+                                       : position)) % NUM_VARIANTS;
+        if (!supported[v])
+          continue;
+        timing_t cur;
+        TIMING_NOW (start);
+        for (k = 0; k < block_iters; k++)
+          for (i = 0; i < NUM_SAMPLES (v); i++)
+            BENCH_FUNC (v, i);
+        TIMING_NOW (end);
+        TIMING_DIFF (cur, start, end);
+        durations[v][round] = cur;
+      }
+
+  for (size_t v = 0; v < NUM_VARIANTS; v++)
+    {
+      if (!supported[v])
+        continue;
+      double total = 0;
+      double round_elements = (double) block_iters * NUM_SAMPLES (v) * STRIDE;
+      for (size_t round = 0; round < RVV_BENCH_ROUNDS; round++)
+        total += durations[v][round];
+      json_attr_object_begin (&json_ctx, VARIANT (v));
+      json_attr_double (&json_ctx, "duration", total);
+      json_attr_double (&json_ctx, "iterations",
+                        round_elements * RVV_BENCH_ROUNDS);
+      json_attr_double (&json_ctx, "mean",
+                        total / (round_elements * RVV_BENCH_ROUNDS));
+      json_attr_string (&json_ctx, "protocol", "paired-rotating-v1");
+      json_attr_uint (&json_ctx, "warmup_iterations", 100);
+      json_attr_uint (&json_ctx, "round_iterations", block_iters);
+      json_attr_double (&json_ctx, "round_elements", round_elements);
+      json_array_begin (&json_ctx, "round_durations");
+      for (size_t round = 0; round < RVV_BENCH_ROUNDS; round++)
+        json_element_double (&json_ctx, durations[v][round]);
+      json_array_end (&json_ctx);
+      json_attr_object_end (&json_ctx);
+    }
+#else
   for (int v = 0; v < NUM_VARIANTS; v++)
     {
 #ifdef VARIANT_SUPPORTED
@@ -88,6 +164,8 @@ main (int argc, char **argv)
       /* End variant.  */
       json_attr_object_end (&json_ctx);
     }
+
+#endif
 
   /* End function.  */
   json_attr_object_end (&json_ctx);
