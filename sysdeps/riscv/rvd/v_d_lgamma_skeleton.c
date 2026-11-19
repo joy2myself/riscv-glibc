@@ -192,13 +192,32 @@
     }                                                                         \
   while (0)
 
+/* The logarithm and rational kernels use normal finite denominators.  A
+   seven-bit seed and three FMA refinements leave the reciprocal accurate
+   enough for the split quotient's residual correction.  Inactive lanes stay
+   zero and do not take part in floating-point arithmetic.  */
+#define LGAMMA_RECIP_M(mask, denom, recip, vlen)                             \
+  do                                                                        \
+    {                                                                       \
+      (recip) = LGAMMA_MASKED_RESULT                                         \
+        ((mask), VFREC7_M ((mask), (denom), (vlen)), (vlen));                 \
+      for (int _step = 0; _step < 3; _step++)                                \
+        {                                                                   \
+          VFLOAT _error = LGAMMA_VFNMSAC_VV_M                               \
+            ((mask), VFMV_VF (fp_posOne, (vlen)), (recip), (denom), (vlen)); \
+          (recip) = LGAMMA_VFMACC_VV_M                                       \
+            ((mask), (recip), (recip), _error, (vlen));                       \
+        }                                                                   \
+    }                                                                       \
+  while (0)
+
 #define LGAMMA_ACC_DIV2_N2D2_M(mask, numer, delta_n, denom, delta_d, q_hi,    \
                                q_lo, vlen)                                    \
   do                                                                          \
     {                                                                         \
       VFLOAT _recip;                                                          \
       VFLOAT _q;                                                              \
-      _recip = LGAMMA_VFRDIV_VF_M ((mask), (denom), 0x1.0p0, (vlen));         \
+      LGAMMA_RECIP_M ((mask), (denom), _recip, (vlen));                      \
       (q_hi) = LGAMMA_VFMUL_VV_M ((mask), (numer), _recip, (vlen));           \
       _q = LGAMMA_VFNMSUB_VV_M ((mask), (q_hi), (denom), (numer), (vlen));    \
       _q = LGAMMA_VFNMSAC_VV_M ((mask), _q, (q_hi), (delta_d), (vlen));       \
@@ -454,7 +473,13 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
                                        vlen);
         }
 
-      vy_special = __riscv_vfmerge (vy_special, fp_posInf, x_large, vlen);
+      /* Positive finite overflow must raise overflow.  Negative
+         inputs this large are integer poles, handled separately below.  */
+      VBOOL positive_overflow = __riscv_vmandn (x_large, x_neg, vlen);
+      VFLOAT overflow_result = __riscv_vfmul
+        (positive_overflow, VFMV_VF (0x1.0p1023, vlen), 2.0, vlen);
+      vy_special = __riscv_vmerge
+        (vy_special, overflow_result, positive_overflow, vlen);
       VFLOAT y_neg_int = __riscv_vfrec7 (x_neg_int, zero, vlen);
       vy_special = __riscv_vmerge (vy_special, y_neg_int, x_neg_int, vlen);
       vx = __riscv_vfmerge (vx, fp_posOne, special_args, vlen);
@@ -539,18 +564,15 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
         VFLOAT z_hi, z_lo;
         /* Divide the split numerator by the split denominator.  */
         VFLOAT q_residual;
-        z_hi = LGAMMA_MASKED_RESULT
-          (lgamma_mask, VFDIV_VV_M (lgamma_mask, p_hi, q_hi, vlen), vlen);
+        VFLOAT reciprocal;
+        LGAMMA_RECIP_M (lgamma_mask, q_hi, reciprocal, vlen);
+        z_hi = LGAMMA_VFMUL (p_hi, reciprocal, vlen);
         q_residual = LGAMMA_VFNMSUB_VV_M (lgamma_mask, z_hi, q_hi, p_hi,
                                           vlen);
         q_residual = LGAMMA_VFNMSAC_VV_M (lgamma_mask, q_residual, z_hi, q_lo,
                                           vlen);
         q_residual = LGAMMA_VFADD_VV_M (lgamma_mask, q_residual, p_lo, vlen);
-        z_lo = LGAMMA_VFMUL_VV_M
-          (lgamma_mask, q_residual,
-           LGAMMA_MASKED_RESULT (lgamma_mask,
-                                 VFREC7_M (lgamma_mask, q_hi, vlen), vlen),
-           vlen);
+        z_lo = LGAMMA_VFMUL (q_residual, reciprocal, vlen);
         z_hi = LGAMMA_VFMUL_VF (z_hi, 0x1.0p-2, vlen);
         z_lo = LGAMMA_VFMUL_VF (z_lo, 0x1.0p-2, vlen);
         LGAMMA_PROD_X2Y2_M (lgamma_mask, z_hi, z_lo, fact_hi, fact_lo,
@@ -590,8 +612,12 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
   }
   /* Rational correction to the Stirling main term.  */
   {
-    VFLOAT x_in = __riscv_vfmin (vx, 0x1.0p80, vlen);
-    VFLOAT z_hi = LGAMMA_VFRDIV_VF_M (lgamma_mask, x_in, 0x1.0p0, vlen);
+    /* The rational correction is selected only for x >= 2.25.
+       Smaller lanes use y_left; 1/x in Q63 is out of range at x <= 1.  */
+    VFLOAT x_in = __riscv_vfmax (vx, 0x1.2p1, vlen);
+    x_in = __riscv_vfmin (x_in, 0x1.0p80, vlen);
+    VFLOAT z_hi;
+    LGAMMA_RECIP_M (lgamma_mask, x_in, z_hi, vlen);
     VFLOAT z_lo = VFMV_VF (fp_posOne, vlen);
     z_lo = LGAMMA_VFNMSUB_VV_M (lgamma_mask, x_in, z_hi, z_lo, vlen);
     z_lo = LGAMMA_VFMUL (z_hi, z_lo, vlen);
@@ -898,6 +924,7 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
 #undef LGAMMA_PROD_X2Y2_M
 #undef LGAMMA_KNUTH2SUM_M
 #undef LGAMMA_FAST2SUM_M
+#undef LGAMMA_RECIP_M
 #undef LGAMMA_ACC_DIV2_N2D2_M
 #undef LGAMMA_LOG
 

@@ -92,8 +92,9 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
   VBOOL tiny = __riscv_vmflt
     (vx_core, RVV_SQRT_TINY, vlen);
   VFLOAT scaled;
-  scaled = VFMUL_VF_M (core_args, vx_core, RVV_SQRT_SCALE,
-                       vlen);
+  /* Scaling is needed only for tiny positive inputs.  A large finite
+     lane would otherwise overflow in this discarded intermediate.  */
+  scaled = VFMUL_VF_M (tiny, vx_core, RVV_SQRT_SCALE, vlen);
   vx_core = VMERGE_VVM_F (vx_core, scaled, tiny, vlen);
   q = VFMERGE_VFM
     (VFMV_VF (fp_posOne, vlen), RVV_SQRT_TINY_Q, tiny, vlen);
