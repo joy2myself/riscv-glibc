@@ -107,8 +107,10 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
 
     VBOOL o = __riscv_vmflt
       (input_d, VFMV_VF (RVV_F32_NORMALIZE_THRESHOLD_F, vlen), vlen);
+    /* Only subnormal lanes need this scaling.  Evaluating it for large
+       finite inputs would overflow even though that result is discarded.  */
     VFLOAT d_scaled = __riscv_vfmul
-      (VFMV_VF (RVV_F32_NORMALIZE_SCALE_F, vlen), input_d, vlen);
+      (o, VFMV_VF (RVV_F32_NORMALIZE_SCALE_F, vlen), input_d, vlen);
     input_d = __riscv_vmerge (input_d, d_scaled, o, vlen);
 
     VUINT q = __riscv_vsrl (F_AS_U (input_d), MAN_LEN_F, vlen);
