@@ -66,7 +66,9 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
       VBOOL id_mask;
       IDENTIFY (vclass, class_negInf, id_mask, vlen);
       vx = __riscv_vfmerge (vx, fp_posZero, id_mask, vlen);
-      vy_special = __riscv_vfadd (special_args, vx, vx, vlen);
+      VFLOAT special_value = __riscv_vfadd (special_args, vx, vx, vlen);
+      vy_special = __riscv_vmerge (vy_special, special_value,
+                                   special_args, vlen);
       vx = __riscv_vfmerge (vx, fp_posZero, special_args, vlen);
     }
 
@@ -74,8 +76,22 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
   overflow = __riscv_vmfgt (vx_cmp, RVV_EXPF_MAX_INPUT_F, vlen);
   underflow = __riscv_vmflt (vx_cmp, RVV_EXPF_MIN_INPUT_F, vlen);
   range_args = __riscv_vmor (overflow, underflow, vlen);
-  vy_special = __riscv_vfmerge (vy_special, fp_posInf, overflow, vlen);
   vx = __riscv_vfmerge (vx, fp_posZero, range_args, vlen);
+
+  VBOOL special_total = __riscv_vmor (special_args, range_args, vlen);
+  if (__riscv_vcpop (range_args, vlen) > 0)
+    {
+      /* Keep the arithmetic range results live through the final merge,
+         together with their required OF/UF and NX flags.  */
+      VFLOAT range_value = VFMV_VF (RVV_FLT_MAX_F, vlen);
+      range_value = VFMUL_VF_M (overflow, range_value, 2.0f, vlen);
+      vy_special = VMERGE_VVM_F (vy_special, range_value, overflow, vlen);
+
+      range_value = VFMV_VF (RVV_FLT_MIN_F, vlen);
+      range_value = VFMUL_VF_M
+        (underflow, range_value, RVV_FLT_MIN_F, vlen);
+      vy_special = VMERGE_VVM_F (vy_special, range_value, underflow, vlen);
+    }
 
   /* Argument reduction: exp(x) = 2^n * exp(r) where |r| <= log(2)/2 */
   VFLOAT flt_n = __riscv_vfmul (vx, RVV_LN2_INV_F, vlen);
@@ -113,24 +129,6 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
     VFLOAT p_rest = RVV_LIBMVEC_IMPL_NAME (expf_power_of_two, LMUL) (e_rest, vlen);
     vy = VFMUL_VV (VFMUL_VV (vy, p_half, vlen), p_rest, vlen);
   }
-
-  /* Keep finite range exceptions visible even though the unsafe input lanes
-     were sanitized before the finite core.  The probe values are discarded
-     by the final special merge; only their fflags effects are retained.  */
-  VBOOL special_total = __riscv_vmor (special_args, range_args, vlen);
-  UINT nb_special_total = __riscv_vcpop (special_total, vlen);
-  if (nb_special_total > 0)
-    {
-      VFLOAT overflow_probe = VFMV_VF (RVV_FLT_MAX_F, vlen);
-      overflow_probe = VFMUL_VF_M (overflow, overflow_probe, 2.0f, vlen);
-      vy = VMERGE_VVM_F (vy, overflow_probe, overflow, vlen);
-
-      /* Use a genuinely inexact tiny product so the underflow flag is
-         visible on implementations with tininess-after-rounding.  */
-      VFLOAT underflow_probe = VFMV_VF (RVV_FLT_MIN_F, vlen);
-      underflow_probe = VFMUL_VF_M (underflow, underflow_probe, 0.3f, vlen);
-      vy = VMERGE_VVM_F (vy, underflow_probe, underflow, vlen);
-    }
 
   /* Incorporate results of exceptional inputs.  */
   vy = __riscv_vmerge (vy, vy_special, special_total, vlen);
