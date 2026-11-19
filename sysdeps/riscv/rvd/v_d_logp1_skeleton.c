@@ -1,5 +1,5 @@
 /* Double-precision vector logp1 function.
-   logp1(x) computes log(1 + x) with rounded 1+x input.
+   logp1(x) computes log(1 + x) while preserving the input residual.
 
    Based on RISC-V Vector Library for Math (rvvlm) implementation.
 
@@ -67,6 +67,12 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
       vxp1 = __riscv_vfmerge (vxp1, 0x1.0p1, special_args, vlen);
     }
 
+  /* Compute 1+x as vxp1 + u for better precision.  */
+  VFLOAT first = __riscv_vfmax (vx, fp_posOne, vlen);
+  VFLOAT second = __riscv_vfmin (vx, fp_posOne, vlen);
+  VFLOAT u = __riscv_vfsub (first, vxp1, vlen);
+  u = __riscv_vfadd (u, second, vlen);
+
   /* Decompose 1+x = 2^n * (1/B) * (1 + r) */
   n_adjust = VMVI_VX (0, vlen);
   VFLOAT scale = VFMV_VF (fp_posOne, vlen);
@@ -96,8 +102,9 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
 
   VFLOAT r_hi = VFMV_VF (fp_posOne, vlen);
   r_hi = __riscv_vfmsac (r_hi, vxp1, B, vlen);
-  VFLOAT r = r_hi;
+  VFLOAT r = __riscv_vfmacc (r_hi, u, B, vlen);
   VFLOAT delta_r = __riscv_vfsub (r_hi, r, vlen);
+  delta_r = __riscv_vfmacc (delta_r, u, B, vlen);
 
   VFLOAT rsq = __riscv_vfmul (r, r, vlen);
   VFLOAT rcube = __riscv_vfmul (rsq, r, vlen);
@@ -129,6 +136,11 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
   poly = __riscv_vfadd (poly, r, vlen);
   vy = __riscv_vfmadd (A, RVV_LN2_HI_D, poly, vlen);
 
+  /* Special lanes have already been isolated in vx.  Do not compare the
+     caller's qNaN again when selecting the finite tiny-input result.  */
+  VFLOAT abs_x = __riscv_vfabs (vx, vlen);
+  VBOOL tiny_x = __riscv_vmflt (abs_x, 0x1.0p-54, vlen);
+  vy = VMERGE_VVM_F (vy, x, tiny_x, vlen);
   vy = __riscv_vmerge (vy, vy_special, special_args, vlen);
 
   RESTORE_FRM;
