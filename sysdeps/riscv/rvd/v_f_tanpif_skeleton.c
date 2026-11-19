@@ -222,8 +222,12 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
   VUINT q_parity = __riscv_vand (I_AS_U_F (q), 4, vlen);
   VFLOAT pole_sign = U_AS_F_F
     (__riscv_vsll (q_parity, BIT_WIDTH_F - 3, vlen));
-  VFLOAT pole_result
-      = __riscv_vfsgnj (VFMV_VF_F (fp_posInf_f, vlen), pole_sign, vlen);
+  /* Construct pole infinities by a real, masked division so exact
+     half-integers also produce the required divide-by-zero exception.  */
+  VFLOAT pole_zero
+      = __riscv_vfsgnj (VFMV_VF_F (fp_posZero_f, vlen), pole_sign, vlen);
+  VFLOAT pole_result = VFRDIV_VF_M
+    (finite_cos_lattice, pole_zero, fp_posOne_f, vlen);
   vy_special = VMERGE_VVM_F
     (vy_special, pole_result, finite_cos_lattice, vlen);
   special_args = __riscv_vmor (special_args, lattice_mask, vlen);
