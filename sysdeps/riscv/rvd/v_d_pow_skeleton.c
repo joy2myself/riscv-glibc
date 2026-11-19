@@ -261,6 +261,26 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT vx, VFLOAT vy, size_t vlen)
   vz_special = VFMERGE_VFM (vz_special, fp_posOne, y_zero_identity, vlen);
 
   /* Main computation uses log/exp only on sanitized finite lanes.  */
+  /* Match scalar pow's early tiny-exponent path before the log
+     product can underflow. Existing identities and domain errors win.  */
+  VBOOL tiny_y = __riscv_vmandn
+    (__riscv_vmand
+       (__riscv_vmsgtu (abs_y_bits, 0, vlen),
+        __riscv_vmsltu (abs_y_bits, 0x3be0000000000000ULL, vlen), vlen),
+     core_special, vlen);
+  if (__riscv_vcpop (tiny_y, vlen) > 0)
+    {
+      VBOOL ax_gt_one = __riscv_vmsgtu
+        (__riscv_vand (x_bits, 0x7fffffffffffffffULL, vlen),
+         0x3ff0000000000000ULL, vlen);
+      VFLOAT delta = __riscv_vfneg (vy, vlen);
+      delta = VMERGE_VVM_F (delta, vy, ax_gt_one, vlen);
+      VFLOAT tiny_y_result = __riscv_vfadd
+        (tiny_y, VFMV_VF (fp_posOne, vlen), delta, vlen);
+      vz_special = VMERGE_VVM_F (vz_special, tiny_y_result, tiny_y, vlen);
+      core_special = __riscv_vmor (core_special, tiny_y, vlen);
+    }
+
   VFLOAT ax = __riscv_vfabs (vx, vlen);
   ax = VFMERGE_VFM (ax, fp_posOne, core_special, vlen);
   VFLOAT vy_core = VFMERGE_VFM (vy, fp_posZero, core_special, vlen);
@@ -342,6 +362,16 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT vx, VFLOAT vy, size_t vlen)
     log_hi = y;
   }
 
+  /* For |y| >= 2^63, every representable |x| != 1 already overflows or
+     underflows according to the product sign.  Bounding that exponent
+     avoids infinity-minus-infinity in the product residual; |x| == 1
+     still gives an exact zero logarithm.  */
+  VBOOL large_y = __riscv_vmsgeu
+    (F_AS_U (__riscv_vfabs (vy_core, vlen)), 0x43e0000000000000ULL, vlen);
+  VFLOAT bounded_y = __riscv_vfsgnj
+    (VFMV_VF (0x1.0p63, vlen), vy_core, vlen);
+  vy_core = VMERGE_VVM_F (vy_core, bounded_y, large_y, vlen);
+
   /* ehi = y * log_hi; elo = y * log_tail + fma (y, log_hi, -ehi).  */
   VFLOAT ehi = __riscv_vfmul (vy_core, log_hi, vlen);
   VFLOAT emid = __riscv_vfmsub (vy_core, log_hi, ehi, vlen);
@@ -408,24 +438,56 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT vx, VFLOAT vy, size_t vlen)
     tmp = __riscv_vfadd (tmp, tail, vlen);
 
     /* exp(x) ~= scale + scale * tmp.  */
-    VFLOAT y = VFMACC_VV (scale, scale, tmp, vlen);
+    VFLOAT ordinary_scale = VFMERGE_VFM (scale, fp_posOne, special, vlen);
+    VFLOAT ordinary_tmp = VFMERGE_VFM (tmp, fp_posZero, special, vlen);
+    VFLOAT y = VFMACC_VV
+      (ordinary_scale, ordinary_scale, ordinary_tmp, vlen);
 
     if (__riscv_vcpop (special, vlen) > 0)
       {
         /* k > 0 may overflow; k < 0 may underflow in scale*(1+tmp).  */
         VBOOL k_pos = __riscv_vmsge (ki, 0, vlen);
+        VBOOL special_pos = __riscv_vmand (special, k_pos, vlen);
+        VBOOL special_neg = __riscv_vmandn (special, k_pos, vlen);
 
         VUINT sbits_pos = __riscv_vsub (sbits, 1009ULL << 52, vlen);
         VFLOAT scale_pos = U_AS_F (sbits_pos);
         VFLOAT y_pos
-            = __riscv_vfmacc (special, scale_pos, scale_pos, tmp, vlen);
-        y_pos = __riscv_vfmul (special, y_pos, 0x1.0p1009, vlen);
+            = __riscv_vfmacc (special_pos, scale_pos, scale_pos, tmp, vlen);
+        y_pos = __riscv_vfmul (special_pos, y_pos, 0x1.0p1009, vlen);
 
         VUINT sbits_neg = __riscv_vadd (sbits, 1022ULL << 52, vlen);
         VFLOAT scale_neg = U_AS_F (sbits_neg);
         VFLOAT y_neg
-            = __riscv_vfmacc (special, scale_neg, scale_neg, tmp, vlen);
-        y_neg = __riscv_vfmul (special, y_neg, 0x1.0p-1022, vlen);
+            = __riscv_vfmacc (special_neg, scale_neg, scale_neg, tmp, vlen);
+        y_neg = VMERGE_VVM_F (VFMV_VF (fp_posZero, vlen), y_neg,
+                              special_neg, vlen);
+        VBOOL subnormal = __riscv_vmand
+          (special_neg, __riscv_vmflt (__riscv_vfabs (y_neg, vlen),
+                                      fp_posOne, vlen), vlen);
+        if (__riscv_vcpop (subnormal, vlen) > 0)
+          {
+            /* Round before the subnormal scale, following scalar pow's
+               specialcase compensation rather than rounding twice.  */
+            VFLOAT one = __riscv_vfsgnj
+              (VFMV_VF (fp_posOne, vlen), y_neg, vlen);
+            VFLOAT lo = __riscv_vfsub (subnormal, scale_neg, y_neg, vlen);
+            lo = __riscv_vfmacc (subnormal, lo, scale_neg, tmp, vlen);
+            VFLOAT hi = __riscv_vfadd (subnormal, one, y_neg, vlen);
+            VFLOAT correction = __riscv_vfsub (subnormal, one, hi, vlen);
+            correction = __riscv_vfadd (subnormal, correction, y_neg, vlen);
+            lo = __riscv_vfadd (subnormal, correction, lo, vlen);
+            VFLOAT rounded = __riscv_vfadd (subnormal, hi, lo, vlen);
+            rounded = __riscv_vfsub (subnormal, rounded, one, vlen);
+            /* The scale carries the result sign even when cancellation
+               rounds the intermediate to zero.  */
+            rounded = __riscv_vfsgnj (rounded, scale_neg, vlen);
+            y_neg = VMERGE_VVM_F (y_neg, rounded, subnormal, vlen);
+            volatile VFLOAT force_underflow = __riscv_vfmul
+              (subnormal, VFMV_VF (0x1.0p-1022, vlen), 0x1.0p-1022, vlen);
+            (void) force_underflow;
+          }
+        y_neg = __riscv_vfmul (special_neg, y_neg, 0x1.0p-1022, vlen);
 
         VFLOAT y_special = VMERGE_VVM_F (y_neg, y_pos, k_pos, vlen);
         y = VMERGE_VVM_F (y, y_special, special, vlen);
@@ -444,8 +506,15 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT vx, VFLOAT vy, size_t vlen)
 
         /* Huge: underflow to 0 for x<0, overflow to +Inf for x>0.  */
         VBOOL x_is_neg = __riscv_vmflt (ehi, fp_posZero, vlen);
-        VFLOAT y_huge = VFMV_VF (fp_posInf, vlen);
-        y_huge = VFMERGE_VFM (y_huge, fp_posZero, x_is_neg, vlen);
+        VBOOL huge_neg = __riscv_vmand (huge, x_is_neg, vlen);
+        VBOOL huge_pos = __riscv_vmandn (huge, x_is_neg, vlen);
+        VFLOAT overflow = __riscv_vfmul
+          (huge_pos, VFMV_VF (0x1.0p1023, vlen), 0x1.0p1023, vlen);
+        VFLOAT underflow = __riscv_vfmul
+          (huge_neg, VFMV_VF (0x1.0p-1022, vlen), 0x1.0p-1022, vlen);
+        VFLOAT y_huge = VFMV_VF (fp_posZero, vlen);
+        y_huge = VMERGE_VVM_F (y_huge, overflow, huge_pos, vlen);
+        y_huge = VMERGE_VVM_F (y_huge, underflow, huge_neg, vlen);
         y_huge = U_AS_F (VXOR_VV (F_AS_U (y_huge), sign_mask, vlen));
         y = VMERGE_VVM_F (y, y_huge, huge, vlen);
       }
