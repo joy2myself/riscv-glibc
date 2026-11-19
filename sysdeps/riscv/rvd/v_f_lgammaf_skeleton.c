@@ -33,10 +33,36 @@
 # error "V_MATH_FUNC must be defined for RVV libmvec skeleton"
 #endif
 
+/* LMUL8 has no f64m16 widening type.  Build its repair helper with
+   f32m4/f64m8, then restore the public f32m8 kernel macros. */
+#if LMUL == 8
+# undef LMUL
+# define LMUL 4
+# include <v_math.h>
+# define LGAMMAF_RESTORE_LMUL8 1
+#endif
+
 /* Widened logarithm shared by the three reflection-repair terms.
    The existing subnormal, large-input and reflection repairs are evaluated
    in their masked stages below; original does not use these repairs.  */
 #if LMUL == 1 || LMUL == 2 || LMUL == 4
+#if LMUL == 1
+# ifndef LGAMMAF_REFLECTION_HELPER_M1
+#  define LGAMMAF_REFLECTION_HELPER_M1 1
+#  define LGAMMAF_REFLECTION_HELPER_THIS_LMUL 1
+# endif
+#elif LMUL == 2
+# ifndef LGAMMAF_REFLECTION_HELPER_M2
+#  define LGAMMAF_REFLECTION_HELPER_M2 1
+#  define LGAMMAF_REFLECTION_HELPER_THIS_LMUL 1
+# endif
+#elif LMUL == 4
+# ifndef LGAMMAF_REFLECTION_HELPER_M4
+#  define LGAMMAF_REFLECTION_HELPER_M4 1
+#  define LGAMMAF_REFLECTION_HELPER_THIS_LMUL 1
+# endif
+#endif
+#ifdef LGAMMAF_REFLECTION_HELPER_THIS_LMUL
 static inline RVV_F32_WIDE_D
 RVV_LIBMVEC_IMPL_NAME (lgammaf_logd, LMUL)
   (RVV_F32_WIDE_D x, size_t vlen)
@@ -86,6 +112,124 @@ RVV_LIBMVEC_IMPL_NAME (lgammaf_logd, LMUL)
   return __riscv_vfmadd
     (e_f, 0x1.62e42fefa39efp-1, logm, vlen);
 }
+
+static inline VFLOAT
+RVV_LIBMVEC_IMPL_NAME (lgammaf_reflection, LMUL)
+  (VFLOAT reflection_x, size_t vlen)
+{
+      VFLOAT reflection_y;
+      {
+        RVV_F32_WIDE_D xd
+          = RVV_F32_WIDE_VL (reflection_x, vlen);
+        RVV_F32_WIDE_D one
+          = RVV_F32_WIDE_MV (1.0, vlen);
+        RVV_F32_WIDE_D u = __riscv_vfsub (one, xd, vlen);
+        /* Evaluate the existing widened sine repair.  */
+        RVV_F32_WIDE_D sin_pi;
+        {
+          RVV_F32_WIDE_D ax = __riscv_vfabs (xd, vlen);
+          VBOOL x_is_int = __riscv_vmfge (ax, 0x1.0p23, vlen);
+          RVV_F32_WIDE_D zero = RVV_F32_WIDE_MV (0.0, vlen);
+          RVV_F32_WIDE_D x_small
+            = __riscv_vmerge (xd, zero, x_is_int, vlen);
+          RVV_F32_WIDE_I n = __riscv_vfcvt_x (x_small, vlen);
+          RVV_F32_WIDE_D n_f = __riscv_vfcvt_f (n, vlen);
+          RVV_F32_WIDE_D r = __riscv_vfsub (x_small, n_f, vlen);
+
+          RVV_F32_WIDE_D y
+            = __riscv_vfmul (r, 0x1.921fb54442d18p+1, vlen);
+          RVV_F32_WIDE_D s = __riscv_vfmul (y, y, vlen);
+          RVV_F32_WIDE_D p
+            = RVV_F32_WIDE_MV (1.0 / 355687428096000.0, vlen);
+          p = __riscv_vfmadd (p, s,
+                              RVV_F32_WIDE_MV (-1.0 / 1307674368000.0,
+                                                       vlen), vlen);
+          p = __riscv_vfmadd (p, s,
+                              RVV_F32_WIDE_MV (1.0 / 6227020800.0, vlen),
+                              vlen);
+          p = __riscv_vfmadd (p, s,
+                              RVV_F32_WIDE_MV (-1.0 / 39916800.0, vlen),
+                              vlen);
+          p = __riscv_vfmadd (p, s,
+                              RVV_F32_WIDE_MV (1.0 / 362880.0, vlen), vlen);
+          p = __riscv_vfmadd (p, s,
+                              RVV_F32_WIDE_MV (-1.0 / 5040.0, vlen), vlen);
+          p = __riscv_vfmadd (p, s,
+                              RVV_F32_WIDE_MV (1.0 / 120.0, vlen), vlen);
+          p = __riscv_vfmadd (p, s,
+                              RVV_F32_WIDE_MV (-1.0 / 6.0, vlen), vlen);
+          RVV_F32_WIDE_D sin_y = __riscv_vfmadd
+            (__riscv_vfmul (y, s, vlen), p, y, vlen);
+
+          RVV_F32_WIDE_I n_odd = __riscv_vand (n, 1, vlen);
+          VBOOL odd = __riscv_vmsne (n_odd, 0, vlen);
+          sin_y = __riscv_vmerge
+            (sin_y, __riscv_vfneg (sin_y, vlen), odd, vlen);
+          sin_pi = __riscv_vmerge (sin_y, zero, x_is_int, vlen);
+        }
+        RVV_F32_WIDE_D sin_abs = __riscv_vfabs (sin_pi, vlen);
+        RVV_F32_WIDE_D log_sin = RVV_LIBMVEC_IMPL_NAME (lgammaf_logd, LMUL)
+          (sin_abs, vlen);
+        /* Evaluate the widened Lanczos correction.  */
+        RVV_F32_WIDE_D lanczos_result;
+        {
+          RVV_F32_WIDE_D z = __riscv_vfsub (u, 1.0, vlen);
+          RVV_F32_WIDE_D a
+            = RVV_F32_WIDE_MV (0.99999999999980993, vlen);
+          a = __riscv_vfadd
+            (a, __riscv_vfdiv (RVV_F32_WIDE_MV (676.5203681218851, vlen),
+                               __riscv_vfadd (z, 1.0, vlen), vlen), vlen);
+          a = __riscv_vfadd
+            (a, __riscv_vfdiv (RVV_F32_WIDE_MV (-1259.1392167224028, vlen),
+                               __riscv_vfadd (z, 2.0, vlen), vlen), vlen);
+          a = __riscv_vfadd
+            (a, __riscv_vfdiv (RVV_F32_WIDE_MV (771.32342877765313, vlen),
+                               __riscv_vfadd (z, 3.0, vlen), vlen), vlen);
+          a = __riscv_vfadd
+            (a, __riscv_vfdiv (RVV_F32_WIDE_MV (-176.61502916214059, vlen),
+                               __riscv_vfadd (z, 4.0, vlen), vlen), vlen);
+          a = __riscv_vfadd
+            (a, __riscv_vfdiv (RVV_F32_WIDE_MV (12.507343278686905, vlen),
+                               __riscv_vfadd (z, 5.0, vlen), vlen), vlen);
+          a = __riscv_vfadd
+            (a, __riscv_vfdiv (RVV_F32_WIDE_MV (-0.13857109526572012, vlen),
+                               __riscv_vfadd (z, 6.0, vlen), vlen), vlen);
+          a = __riscv_vfadd
+            (a, __riscv_vfdiv (RVV_F32_WIDE_MV (9.9843695780195716e-6, vlen),
+                               __riscv_vfadd (z, 7.0, vlen), vlen), vlen);
+          a = __riscv_vfadd
+            (a, __riscv_vfdiv (RVV_F32_WIDE_MV (1.5056327351493116e-7, vlen),
+                               __riscv_vfadd (z, 8.0, vlen), vlen), vlen);
+          RVV_F32_WIDE_D t = __riscv_vfadd (z, 7.5, vlen);
+          RVV_F32_WIDE_D log_t
+            = RVV_LIBMVEC_IMPL_NAME (lgammaf_logd, LMUL) (t, vlen);
+          RVV_F32_WIDE_D log_a
+            = RVV_LIBMVEC_IMPL_NAME (lgammaf_logd, LMUL) (a, vlen);
+          RVV_F32_WIDE_D result
+            = RVV_F32_WIDE_MV (0.9189385332046727417803297364, vlen);
+          result = __riscv_vfmacc
+            (result, __riscv_vfadd (z, 0.5, vlen), log_t, vlen);
+          result = __riscv_vfsub (result, t, vlen);
+          lanczos_result = __riscv_vfadd (result, log_a, vlen);
+        }
+        RVV_F32_WIDE_D gamma_reflected
+          = lanczos_result;
+        RVV_F32_WIDE_D result = __riscv_vfsub
+          (__riscv_vfsub (RVV_F32_WIDE_MV (RVV_TGAMMAF_LOG_PI_D, vlen),
+                          log_sin, vlen), gamma_reflected, vlen);
+        reflection_y = RVV_F32_WIDE_NC (result, vlen);
+      }
+  return reflection_y;
+}
+#undef LGAMMAF_REFLECTION_HELPER_THIS_LMUL
+#endif
+#endif
+
+#ifdef LGAMMAF_RESTORE_LMUL8
+# undef LMUL
+# define LMUL 8
+# include <v_math.h>
+# undef LGAMMAF_RESTORE_LMUL8
 #endif
 
 static VFLOAT
@@ -390,8 +534,7 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
      but loses more than one ulp when the final value is close to a zero.
      Re-evaluate only those negative lanes with the widened-double clean
      fallback; all other lanes are sanitized before the helper.  The widened
-     fallback is intentionally unavailable at LMUL 8.  */
-#if LMUL != 8
+     fallback uses bounded f32m4 chunks at LMUL 8.  */
   VBOOL negative_repair = __riscv_vmand
     (x_is_neg, __riscv_vmand
        (main_args, __riscv_vmflt (__riscv_vfabs (y, vlen), 0x1.0p-5f, vlen),
@@ -402,110 +545,25 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
         (x, -2.5f, __riscv_vmnot (negative_repair, vlen), vlen);
       /* Evaluate the existing reflection repair on sanitized negative lanes.  */
       VFLOAT reflection_y;
-      {
-        RVV_F32_WIDE_D xd
-          = RVV_F32_WIDE_VL (reflection_x, vlen);
-        RVV_F32_WIDE_D one
-          = RVV_F32_WIDE_MV (1.0, vlen);
-        RVV_F32_WIDE_D u = __riscv_vfsub (one, xd, vlen);
-        /* Evaluate the existing widened sine repair.  */
-        RVV_F32_WIDE_D sin_pi;
+#if LMUL != 8
+      reflection_y = RVV_LIBMVEC_IMPL_NAME (lgammaf_reflection, LMUL)
+        (reflection_x, vlen);
+#else
+      const size_t half_cap = __riscv_vsetvlmax_e32m4 ();
+      const size_t low_vl = vlen < half_cap ? vlen : half_cap;
+      vfloat32m4_t lo = __riscv_vget_v_f32m8_f32m4 (reflection_x, 0);
+      lo = RVV_LIBMVEC_IMPL_NAME (lgammaf_reflection, 4) (lo, low_vl);
+      reflection_y = __riscv_vset_v_f32m4_f32m8 (reflection_x, 0, lo);
+      if (vlen > half_cap)
         {
-          RVV_F32_WIDE_D ax = __riscv_vfabs (xd, vlen);
-          VBOOL x_is_int = __riscv_vmfge (ax, 0x1.0p23, vlen);
-          RVV_F32_WIDE_D zero = RVV_F32_WIDE_MV (0.0, vlen);
-          RVV_F32_WIDE_D x_small
-            = __riscv_vmerge (xd, zero, x_is_int, vlen);
-          RVV_F32_WIDE_I n = __riscv_vfcvt_x (x_small, vlen);
-          RVV_F32_WIDE_D n_f = __riscv_vfcvt_f (n, vlen);
-          RVV_F32_WIDE_D r = __riscv_vfsub (x_small, n_f, vlen);
-
-          RVV_F32_WIDE_D y
-            = __riscv_vfmul (r, 0x1.921fb54442d18p+1, vlen);
-          RVV_F32_WIDE_D s = __riscv_vfmul (y, y, vlen);
-          RVV_F32_WIDE_D p
-            = RVV_F32_WIDE_MV (1.0 / 355687428096000.0, vlen);
-          p = __riscv_vfmadd (p, s,
-                              RVV_F32_WIDE_MV (-1.0 / 1307674368000.0,
-                                                       vlen), vlen);
-          p = __riscv_vfmadd (p, s,
-                              RVV_F32_WIDE_MV (1.0 / 6227020800.0, vlen),
-                              vlen);
-          p = __riscv_vfmadd (p, s,
-                              RVV_F32_WIDE_MV (-1.0 / 39916800.0, vlen),
-                              vlen);
-          p = __riscv_vfmadd (p, s,
-                              RVV_F32_WIDE_MV (1.0 / 362880.0, vlen), vlen);
-          p = __riscv_vfmadd (p, s,
-                              RVV_F32_WIDE_MV (-1.0 / 5040.0, vlen), vlen);
-          p = __riscv_vfmadd (p, s,
-                              RVV_F32_WIDE_MV (1.0 / 120.0, vlen), vlen);
-          p = __riscv_vfmadd (p, s,
-                              RVV_F32_WIDE_MV (-1.0 / 6.0, vlen), vlen);
-          RVV_F32_WIDE_D sin_y = __riscv_vfmadd
-            (__riscv_vfmul (y, s, vlen), p, y, vlen);
-
-          RVV_F32_WIDE_I n_odd = __riscv_vand (n, 1, vlen);
-          VBOOL odd = __riscv_vmsne (n_odd, 0, vlen);
-          sin_y = __riscv_vmerge
-            (sin_y, __riscv_vfneg (sin_y, vlen), odd, vlen);
-          sin_pi = __riscv_vmerge (sin_y, zero, x_is_int, vlen);
+          vfloat32m4_t hi = __riscv_vget_v_f32m8_f32m4 (reflection_x, 1);
+          hi = RVV_LIBMVEC_IMPL_NAME (lgammaf_reflection, 4)
+            (hi, vlen - half_cap);
+          reflection_y = __riscv_vset_v_f32m4_f32m8 (reflection_y, 1, hi);
         }
-        RVV_F32_WIDE_D sin_abs = __riscv_vfabs (sin_pi, vlen);
-        RVV_F32_WIDE_D log_sin = RVV_LIBMVEC_IMPL_NAME (lgammaf_logd, LMUL)
-          (sin_abs, vlen);
-        /* Evaluate the widened Lanczos correction.  */
-        RVV_F32_WIDE_D lanczos_result;
-        {
-          RVV_F32_WIDE_D z = __riscv_vfsub (u, 1.0, vlen);
-          RVV_F32_WIDE_D a
-            = RVV_F32_WIDE_MV (0.99999999999980993, vlen);
-          a = __riscv_vfadd
-            (a, __riscv_vfdiv (RVV_F32_WIDE_MV (676.5203681218851, vlen),
-                               __riscv_vfadd (z, 1.0, vlen), vlen), vlen);
-          a = __riscv_vfadd
-            (a, __riscv_vfdiv (RVV_F32_WIDE_MV (-1259.1392167224028, vlen),
-                               __riscv_vfadd (z, 2.0, vlen), vlen), vlen);
-          a = __riscv_vfadd
-            (a, __riscv_vfdiv (RVV_F32_WIDE_MV (771.32342877765313, vlen),
-                               __riscv_vfadd (z, 3.0, vlen), vlen), vlen);
-          a = __riscv_vfadd
-            (a, __riscv_vfdiv (RVV_F32_WIDE_MV (-176.61502916214059, vlen),
-                               __riscv_vfadd (z, 4.0, vlen), vlen), vlen);
-          a = __riscv_vfadd
-            (a, __riscv_vfdiv (RVV_F32_WIDE_MV (12.507343278686905, vlen),
-                               __riscv_vfadd (z, 5.0, vlen), vlen), vlen);
-          a = __riscv_vfadd
-            (a, __riscv_vfdiv (RVV_F32_WIDE_MV (-0.13857109526572012, vlen),
-                               __riscv_vfadd (z, 6.0, vlen), vlen), vlen);
-          a = __riscv_vfadd
-            (a, __riscv_vfdiv (RVV_F32_WIDE_MV (9.9843695780195716e-6, vlen),
-                               __riscv_vfadd (z, 7.0, vlen), vlen), vlen);
-          a = __riscv_vfadd
-            (a, __riscv_vfdiv (RVV_F32_WIDE_MV (1.5056327351493116e-7, vlen),
-                               __riscv_vfadd (z, 8.0, vlen), vlen), vlen);
-          RVV_F32_WIDE_D t = __riscv_vfadd (z, 7.5, vlen);
-          RVV_F32_WIDE_D log_t
-            = RVV_LIBMVEC_IMPL_NAME (lgammaf_logd, LMUL) (t, vlen);
-          RVV_F32_WIDE_D log_a
-            = RVV_LIBMVEC_IMPL_NAME (lgammaf_logd, LMUL) (a, vlen);
-          RVV_F32_WIDE_D result
-            = RVV_F32_WIDE_MV (0.9189385332046727417803297364, vlen);
-          result = __riscv_vfmacc
-            (result, __riscv_vfadd (z, 0.5, vlen), log_t, vlen);
-          result = __riscv_vfsub (result, t, vlen);
-          lanczos_result = __riscv_vfadd (result, log_a, vlen);
-        }
-        RVV_F32_WIDE_D gamma_reflected
-          = lanczos_result;
-        RVV_F32_WIDE_D result = __riscv_vfsub
-          (__riscv_vfsub (RVV_F32_WIDE_MV (RVV_TGAMMAF_LOG_PI_D, vlen),
-                          log_sin, vlen), gamma_reflected, vlen);
-        reflection_y = RVV_F32_WIDE_NC (result, vlen);
-      }
+#endif
       y = VMERGE_VVM_F (y, reflection_y, negative_repair, vlen);
     }
-#endif
 
   y = VMERGE_VVM_F (y, y_special, quarantine_args, vlen);
 
