@@ -168,7 +168,7 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
         VBOOL small = __riscv_vmflt (input_d, RVV_F32_NORMALIZE_THRESHOLD_F, vlen);
         small = __riscv_vmand (small, core_args, vlen);
         VFLOAT scaled = __riscv_vfmul
-          (core_args, input_d, RVV_F32_NORMALIZE_SCALE_F, vlen);
+          (small, input_d, RVV_F32_NORMALIZE_SCALE_F, vlen);
         input_d = VMERGE_VVM_F (input_d, scaled, small, vlen);
 
         VUINT q = __riscv_vsrl (F_AS_U (input_d), MAN_LEN_F, vlen);
@@ -321,10 +321,11 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
         (VMVI_VX (0, vlen), large_e, is_large, vlen);
       VINT large_e_plus_1 = __riscv_vadd (large_e_safe, 1, vlen);
       VFLOAT le_plus_1 = __riscv_vfcvt_f (large_e_plus_1, vlen);
-      VFLOAT ls_hi = RVV_VFMUL_M
-        (is_large, le_plus_1, RVV_LN2_HI_F, vlen);
-      VFLOAT ls_lo = RVV_VFMUL_M
-        (is_large, le_plus_1, RVV_LN2_LO_F, vlen);
+      VFLOAT ls_hi, ls_lo;
+      RVV_DFMUL_VF2_VF_M
+        (is_large, VFMV_VF (RVV_LN2_HI_F, vlen),
+         VFMV_VF (RVV_LN2_LO_F, vlen), le_plus_1,
+         ls_hi, ls_lo, vlen);
 
       /* s = s + 2*x (double-float addition) */
       VFLOAT ltwo_x_hi, ltwo_x_lo;
