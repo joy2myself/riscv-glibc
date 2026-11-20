@@ -56,6 +56,7 @@
 #define RVV_CDFNORMINV_DELTA_P0_RIGHT_D 0x1.6c4b0b32778d0p-3
 #define RVV_CDFNORMINV_DELTA_P0_LEFT_D 0x1.b81f6f45914f0p-2
 #define RVV_CDFNORMINV_SQRT_TWO_D 0x1.6a09e667f3bcdp+0
+#define RVV_CDFNORMINV_SQRT_TWO_LO_D -0x1.bdd3413b26456p-54
 
 static VFLOAT
 RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
@@ -177,10 +178,16 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
 
       if (__riscv_vcpop (x_is_tiny, vlen) > 0)
         {
+          /* The larger fixed-point scale is used only for tiny lanes.
+             Give discarded lanes an in-range reciprocal square root.  */
+          VFLOAT y_hi_tiny = VFMV_VF (0x1.0p4, vlen);
+          VFLOAT y_lo_tiny = VFMV_VF (fp_posZero, vlen);
+          y_hi_tiny = VMERGE_VVM_F (y_hi_tiny, y_hi, x_is_tiny, vlen);
+          y_lo_tiny = VMERGE_VVM_F (y_lo_tiny, y_lo, x_is_tiny, vlen);
           VFLOAT w_hi_dummy = VFMV_VF (fp_posZero, vlen);
           VFLOAT w_lo_dummy = VFMV_VF (fp_posZero, vlen);
           RVV_LIBMVEC_IMPL_NAME (inverse_sqrtx, LMUL)
-            (y_hi, y_lo, &w_hi_dummy, &w_lo_dummy, &t_tiny,
+            (y_hi_tiny, y_lo_tiny, &w_hi_dummy, &w_lo_dummy, &t_tiny,
              RVV_ERFCINV_TINY_T_SCALE_D,
              RVV_ERFCINV_TINY_T_SCALE_INV_D, vlen);
         }
@@ -190,8 +197,11 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
   VFLOAT w_lo = __riscv_vfrsub (w_hi, fp_posOne, vlen);
   w_lo = __riscv_vfsub (w_lo, x2, vlen);
 
-  VINT t = __riscv_vfcvt_x
-    (__riscv_vfmul (w_hi, RVV_Q63_SCALE_D, vlen), vlen);
+  /* Left-tail lanes use t_left.  Their discarded right argument can
+     round to one, whose Q63 conversion would raise invalid.  */
+  VBOOL x_in_right = __riscv_vmnot (x_in_left, vlen);
+  VINT t = VFCVT_X_F_M
+    (x_in_right, __riscv_vfmul (w_hi, RVV_Q63_SCALE_D, vlen), vlen);
   VFLOAT delta_t = __riscv_vfmul (w_lo, RVV_Q63_SCALE_D, vlen);
   t = __riscv_vadd (t, __riscv_vfcvt_x (delta_t, vlen), vlen);
 
@@ -233,57 +243,51 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
                               vlen),
                   vlen);
 
-  p = PSTEP_I_ab (x_in_left, RVV_CDFNORMINV_P_LEFT0_I,
-                  RVV_CDFNORMINV_P_RIGHT0_I, t,
-                  PSTEP_I_ab (x_in_left, RVV_CDFNORMINV_P_LEFT1_I,
-                              RVV_CDFNORMINV_P_RIGHT1_I, t,
-                              PSTEP_I_ab (x_in_left, RVV_CDFNORMINV_P_LEFT2_I,
-                                          RVV_CDFNORMINV_P_RIGHT2_I, t,
-                                          PSTEP_I_ab (x_in_left,
-                                                      RVV_CDFNORMINV_P_LEFT3_I,
-                                                      RVV_CDFNORMINV_P_RIGHT3_I,
-                                                      t,
-                                                      PSTEP_I_ab (
-                                                          x_in_left,
-                                                          RVV_CDFNORMINV_P_LEFT4_I,
-                                                          RVV_CDFNORMINV_P_RIGHT4_I,
-                                                          t,
-                                                          PSTEP_I_ab (
-                                                              x_in_left,
-                                                              RVV_CDFNORMINV_P_LEFT5_I,
-                                                              RVV_CDFNORMINV_P_RIGHT5_I,
-                                                              t, p, vlen),
-                                                          vlen),
-                                                      vlen),
-                                          vlen),
-                              vlen),
-                  vlen);
+  /* Retain the final Q63 product remainder in the polynomial low part.
+     For the nonsaturating RNE product, the signed remainder is the low
+     word of p*t - rounded_product*2^63 and has magnitude at most 2^62.
+     The preceding integer Horner steps and coefficients are unchanged.  */
+  p = PSTEP_I_ab (x_in_left, RVV_CDFNORMINV_P_LEFT5_I,
+                    RVV_CDFNORMINV_P_RIGHT5_I, t, p, vlen);
+  p = PSTEP_I_ab (x_in_left, RVV_CDFNORMINV_P_LEFT4_I,
+                    RVV_CDFNORMINV_P_RIGHT4_I, t, p, vlen);
+  p = PSTEP_I_ab (x_in_left, RVV_CDFNORMINV_P_LEFT3_I,
+                    RVV_CDFNORMINV_P_RIGHT3_I, t, p, vlen);
+  p = PSTEP_I_ab (x_in_left, RVV_CDFNORMINV_P_LEFT2_I,
+                    RVV_CDFNORMINV_P_RIGHT2_I, t, p, vlen);
+  p = PSTEP_I_ab (x_in_left, RVV_CDFNORMINV_P_LEFT1_I,
+                    RVV_CDFNORMINV_P_RIGHT1_I, t, p, vlen);
+  VINT p_product = __riscv_vsmul (p, t, 1, vlen);
+  VINT p_remainder = __riscv_vsub
+    (__riscv_vmul (p, t, vlen),
+     __riscv_vsll (p_product, 63, vlen), vlen);
+  VFLOAT p_horner_error = __riscv_vfmul
+    (__riscv_vfcvt_f (p_remainder, vlen), 0x1.0p-63, vlen);
+  p = __riscv_vsadd
+    (p_product, VMERGE_VXM_I
+       (VMVI_VX (RVV_CDFNORMINV_P_RIGHT0_I, vlen), RVV_CDFNORMINV_P_LEFT0_I,
+        x_in_left, vlen), vlen);
 
-  q = PSTEP_I_ab (x_in_left, RVV_ERFINV_Q_RIGHT0_I,
-                  RVV_ERFINV_Q_LEFT0_I, t,
-                  PSTEP_I_ab (x_in_left, RVV_ERFINV_Q_RIGHT1_I,
-                              RVV_ERFINV_Q_LEFT1_I, t,
-                              PSTEP_I_ab (x_in_left, RVV_ERFINV_Q_RIGHT2_I,
-                                          RVV_ERFINV_Q_LEFT2_I, t,
-                                          PSTEP_I_ab (x_in_left,
-                                                      RVV_ERFINV_Q_RIGHT3_I,
-                                                      RVV_ERFINV_Q_LEFT3_I,
-                                                      t,
-                                                      PSTEP_I_ab (
-                                                          x_in_left,
-                                                          RVV_ERFINV_Q_RIGHT4_I,
-                                                          RVV_ERFINV_Q_LEFT4_I,
-                                                          t,
-                                                          PSTEP_I_ab (
-                                                              x_in_left,
-                                                              RVV_ERFINV_Q_RIGHT5_I,
-                                                              RVV_ERFINV_Q_LEFT5_I,
-                                                              t, q, vlen),
-                                                          vlen),
-                                                      vlen),
-                                          vlen),
-                              vlen),
-                  vlen);
+  q = PSTEP_I_ab (x_in_left, RVV_ERFINV_Q_RIGHT5_I,
+                    RVV_ERFINV_Q_LEFT5_I, t, q, vlen);
+  q = PSTEP_I_ab (x_in_left, RVV_ERFINV_Q_RIGHT4_I,
+                    RVV_ERFINV_Q_LEFT4_I, t, q, vlen);
+  q = PSTEP_I_ab (x_in_left, RVV_ERFINV_Q_RIGHT3_I,
+                    RVV_ERFINV_Q_LEFT3_I, t, q, vlen);
+  q = PSTEP_I_ab (x_in_left, RVV_ERFINV_Q_RIGHT2_I,
+                    RVV_ERFINV_Q_LEFT2_I, t, q, vlen);
+  q = PSTEP_I_ab (x_in_left, RVV_ERFINV_Q_RIGHT1_I,
+                    RVV_ERFINV_Q_LEFT1_I, t, q, vlen);
+  VINT q_product = __riscv_vsmul (q, t, 1, vlen);
+  VINT q_remainder = __riscv_vsub
+    (__riscv_vmul (q, t, vlen),
+     __riscv_vsll (q_product, 63, vlen), vlen);
+  VFLOAT q_horner_error = __riscv_vfmul
+    (__riscv_vfcvt_f (q_remainder, vlen), 0x1.0p-63, vlen);
+  q = __riscv_vsadd
+    (q_product, VMERGE_VXM_I
+       (VMVI_VX (RVV_ERFINV_Q_LEFT0_I, vlen), RVV_ERFINV_Q_RIGHT0_I,
+        x_in_left, vlen), vlen);
 
   VFLOAT p_hi = __riscv_vfcvt_f (p, vlen);
   VFLOAT p_lo
@@ -293,6 +297,7 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
   delta_p0 = VFMERGE_VFM
     (delta_p0, RVV_CDFNORMINV_DELTA_P0_LEFT_D, x_in_left, vlen);
   p_lo = __riscv_vfadd (p_lo, delta_p0, vlen);
+  p_lo = __riscv_vfadd (p_lo, p_horner_error, vlen);
 
   VFLOAT q_hi = __riscv_vfcvt_f (q, vlen);
   VFLOAT q_lo
@@ -302,6 +307,7 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
   delta_q0 = VFMERGE_VFM
     (delta_q0, RVV_ERFINV_DELTA_Q0_RIGHT_D, x_in_left, vlen);
   q_lo = __riscv_vfadd (q_lo, delta_q0, vlen);
+  q_lo = __riscv_vfadd (q_lo, q_horner_error, vlen);
 
   if (__riscv_vcpop (x_is_tiny, vlen) > 0)
     {
@@ -390,6 +396,9 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
       VFLOAT p_scaled_lo
         = __riscv_vfmsub (p_hi_tiny, sqrt2, p_scaled_hi, vlen);
       p_scaled_lo = __riscv_vfmacc (p_scaled_lo, p_lo_tiny, sqrt2, vlen);
+      /* Retain the low part of sqrt(2), not just the product residual.  */
+      p_scaled_lo = __riscv_vfmacc
+        (p_scaled_lo, RVV_CDFNORMINV_SQRT_TWO_LO_D, p_hi_tiny, vlen);
       FAST2SUM (p_scaled_hi, p_scaled_lo, p_hi_tiny, p_lo_tiny, vlen);
       p_hi = VMERGE_VVM_F (p_hi, p_hi_tiny, x_is_tiny, vlen);
       p_lo = VMERGE_VVM_F (p_lo, p_lo_tiny, x_is_tiny, vlen);
@@ -436,6 +445,7 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
 #undef RVV_CDFNORMINV_DELTA_P0_RIGHT_D
 #undef RVV_CDFNORMINV_DELTA_P0_LEFT_D
 #undef RVV_CDFNORMINV_SQRT_TWO_D
+#undef RVV_CDFNORMINV_SQRT_TWO_LO_D
 
 #undef LMUL
 #undef SIMDLEN
