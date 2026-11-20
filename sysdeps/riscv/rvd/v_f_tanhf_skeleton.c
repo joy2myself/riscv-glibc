@@ -51,8 +51,10 @@ RVV_LIBMVEC_IMPL_NAME (V_MATH_FUNC, LMUL) (VFLOAT x, size_t vlen)
 
   VUINT expo_x = __riscv_vsrl (F_AS_U_F (abs_x), MAN_LEN_F, vlen);
   expo_x = __riscv_vand (expo_x, 0xff, vlen);
+  /* For |x| < 2^-12, |x - tanh(x)| < |x|^3/3 is below half an
+     input step, so round-to-nearest returns x without cancellation.  */
   small_x = __riscv_vmsleu
-    (expo_x, EXP_BIAS_F - MAN_LEN_F - 5, vlen);
+    (expo_x, EXP_BIAS_F - 13, vlen);
 
   /* Ordered comparisons with NaNs raise FE_INVALID on RVV.  Preserve Inf
      for its valid saturation comparison, but sanitize NaN lanes first.  */
