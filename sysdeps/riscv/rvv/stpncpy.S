@@ -45,7 +45,7 @@ weak_alias (__stpncpy, stpncpy)
 #define ivl a6
 #define temp a1
 
-#define ELEM_LMUL_SETTING m1
+#define ELEM_LMUL_SETTING m8
 #define vmask1 v0
 #define vmask2 v1
 #define ZERO_FILL_ELEM_LMUL_SETTING m8
@@ -64,18 +64,25 @@ L(stpcpy_loop):
     vmseq.vx vmask2, vstr1, zero
     csrr cur_vl, vl
     vfirst.m active_elem_pos, vmask2
-    vmsif.m vmask1, vmask2
+    bgez active_elem_pos, L(found_zero)
+    vse8.v vstr1, (dst_ptr)
     add src, src, cur_vl
     sub length, length, cur_vl
-    vse8.v vstr1, (dst_ptr), vmask1.t
     add dst_ptr, dst_ptr, cur_vl
-    bgez active_elem_pos, L(fill_zero)
     bnez length, L(stpcpy_loop)
 #ifndef USE_AS_STRNCPY
     mv dst, dst_ptr
 #endif
 L(done):
     ret
+
+L(found_zero):
+    vmsif.m vmask1, vmask2
+    vse8.v vstr1, (dst_ptr), vmask1.t
+    add src, src, cur_vl
+    sub length, length, cur_vl
+    add dst_ptr, dst_ptr, cur_vl
+    j L(fill_zero)
 
     /* Fill the tail zero.  */
 L(fill_zero):
